@@ -123,11 +123,14 @@ const DEFAULT_CONFIG = {
 };
 
 let floatingWindow;
+let floatingPlacement;
+let floatingSurfaceLayout;
+let cornerRail;
+let railSize;
 let settingsWindow;
 let tray;
 let config;
 let repeatProcess;
-let sideActionsOpen = false;
 let inputSenderProcess;
 let inputSenderBuffer = '';
 let inputSenderRequestId = 0;
@@ -412,6 +415,7 @@ function loadConfig() {
 }
 
 function saveConfig(nextConfig, options = {}) {
+  const previousCorner = config?.window.corner;
   const previousLayoutSignature = config ? floatingLayoutSignature(config) : null;
   const previousDisplaySignature = config ? virtualDisplayConfigSignature(config) : null;
   config = mergeConfig(nextConfig);
@@ -427,17 +431,16 @@ function saveConfig(nextConfig, options = {}) {
   fs.mkdirSync(path.dirname(configPath()), { recursive: true });
   fs.writeFileSync(configPath(), JSON.stringify(config, null, 2), 'utf8');
   if (!options.preserveFloatingBounds && previousLayoutSignature !== nextLayoutSignature) {
-    resizeFloatingWindow();
-  } else {
-    updateFloatingWindowShape();
+    resizeFloatingWindow(previousCorner === config.window.corner);
   }
   broadcastConfig();
   return config;
 }
 
 function floatingLayoutSignature(targetConfig) {
+  const { corner, buttonSize, gap } = targetConfig.window;
   return JSON.stringify({
-    window: targetConfig.window,
+    corner, buttonSize, gap,
     buttonCount: Array.isArray(targetConfig.buttons) ? targetConfig.buttons.length : 0
   });
 }
@@ -457,37 +460,9 @@ function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function floatingSize(open = true) {
-  const padding = 12;
-  const edgePadding = 8;
-  const buttonSize = config.window.buttonSize;
-  const gap = config.window.gap;
-  const buttonCount = Math.max(config.buttons.length, 1);
-  const stackHeight = buttonCount * buttonSize + (buttonCount - 1) * gap;
-  const shellWidth = buttonSize + padding * 2;
-  const shellHeight = padding * 2 + stackHeight;
-  const sideButtonSize = Math.round(buttonSize * 0.78);
-  const sideExtraWidth = open ? sideButtonSize * 2 + gap * 3 : 0;
-
-  return {
-    width: Math.round(shellWidth + edgePadding * 2 + sideExtraWidth),
-    height: Math.round(shellHeight + edgePadding * 2)
-  };
-}
-
-function floatingBounds() {
-  const display = floatingTargetDisplay();
-  const workArea = display.workArea;
-  const margin = 18;
-  const size = floatingSize(true);
-  const x = config.window.corner.includes('right')
-    ? workArea.x + workArea.width - size.width - margin
-    : workArea.x + margin;
-  const y = config.window.corner.includes('bottom')
-    ? workArea.y + workArea.height - size.height - margin
-    : workArea.y + margin;
-
-  return { x: Math.round(x), y: Math.round(y), ...size };
+function defaultFloatingPlacement() {
+  const area = floatingTargetDisplay().workArea;
+  return floatingSurfaceLayout(cornerRail(config, area), area, config.window.buttonSize);
 }
 
 function floatingTargetDisplay() {
@@ -538,9 +513,8 @@ function iconPath(name) {
   return fs.existsSync(target) ? target : undefined;
 }
 
-function createFloatingWindow() {
-  const bounds = floatingBounds();
-  floatingWindow = new BrowserWindow({
+function createInputWindow(bounds) {
+  return new BrowserWindow({
     ...bounds,
     ...(iconPath('app-icon.ico') ? { icon: iconPath('app-icon.ico') } : {}),
     frame: false,
@@ -563,13 +537,44 @@ function createFloatingWindow() {
     }
   });
 
+}
+
+function refitFloatingSurface() {
+  if (!floatingWindow || floatingWindow.isDestroyed() || !floatingPlacement) return;
+  const current = floatingWindow.getBounds();
+  const previous = floatingPlacement.rail;
+  const rail = { ...previous, x: current.x + previous.x, y: current.y + previous.y };
+  const area = screen.getDisplayMatching(rail).workArea;
+  const size = railSize(config);
+  // Keep the nearest edges anchored as the size slider moves.
+  if (rail.x + rail.width / 2 > area.x + area.width / 2) rail.x += rail.width - size.width;
+  if (rail.y + rail.height / 2 > area.y + area.height / 2) rail.y += rail.height - size.height;
+  rail.x = Math.max(area.x, Math.min(rail.x, area.x + area.width - size.width));
+  rail.y = Math.max(area.y, Math.min(rail.y, area.y + area.height - size.height));
+  applyFloatingPlacement(floatingSurfaceLayout({ ...rail, ...size }, area, config.window.buttonSize));
+}
+
+function applyFloatingPlacement(next) {
+  const current = floatingWindow.getBounds();
+  const previousRail = floatingPlacement?.rail;
+  floatingPlacement = next;
+  if (Object.keys(next.bounds).some(key => current[key] !== next.bounds[key])) floatingWindow.setBounds(next.bounds);
+  if (!previousRail || Object.keys(next.rail).some(key => previousRail[key] !== next.rail[key])) {
+    floatingWindow.webContents.send('floating:rail-changed', next.rail);
+  }
+}
+
+function createFloatingWindow() {
+  floatingPlacement = defaultFloatingPlacement();
+  floatingWindow = createInputWindow(floatingPlacement.bounds);
+  floatingWindow.setShape([floatingPlacement.rail]);
   floatingWindow.setAlwaysOnTop(true, 'screen-saver');
-  updateFloatingWindowShape();
   floatingWindow.once('ready-to-show', () => {
     floatingWindow.showInactive();
     updateTrayMenu();
   });
   floatingWindow.on('show', () => updateTrayMenu());
+  floatingWindow.on('moved', refitFloatingSurface);
   floatingWindow.on('hide', () => updateTrayMenu());
   floatingWindow.on('closed', () => {
     floatingWindow = null;
@@ -611,29 +616,11 @@ function createSettingsWindow() {
   loadRenderer(settingsWindow, 'settings');
 }
 
-function resizeFloatingWindow() {
+function resizeFloatingWindow(keepPosition = false) {
   if (!floatingWindow || floatingWindow.isDestroyed()) return;
-  floatingWindow.setBounds(floatingBounds());
-  updateFloatingWindowShape();
+  if (keepPosition) refitFloatingSurface();
+  else applyFloatingPlacement(defaultFloatingPlacement());
   floatingWindow.setAlwaysOnTop(true, 'screen-saver');
-}
-
-function updateFloatingWindowShape() {
-  if (!floatingWindow || floatingWindow.isDestroyed() || typeof floatingWindow.setShape !== 'function') return;
-
-  const expandedSize = floatingSize(true);
-  if (sideActionsOpen) {
-    floatingWindow.setShape([{ x: 0, y: 0, width: expandedSize.width, height: expandedSize.height }]);
-    return;
-  }
-
-  const compactSize = floatingSize(false);
-  floatingWindow.setShape([{
-    x: expandedSize.width - compactSize.width,
-    y: 0,
-    width: compactSize.width,
-    height: compactSize.height
-  }]);
 }
 
 function trayIcon() {
@@ -839,6 +826,7 @@ function shortcutToSendKeys(shortcut) {
 function inputSenderScript() {
   return `
 $ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @'
@@ -873,13 +861,17 @@ public static class NativeInput {
   [DllImport("user32.dll")] static extern bool AttachThreadInput(UInt32 idAttach, UInt32 idAttachTo, bool attach);
   [DllImport("kernel32.dll")] static extern UInt32 GetCurrentThreadId();
   [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)] static extern IntPtr LoadLibraryW(string path);
+  [DllImport("kernel32.dll")] static extern bool FreeLibrary(IntPtr module);
   [DllImport("kernel32.dll", CharSet=CharSet.Ansi, SetLastError=true)] static extern IntPtr GetProcAddress(IntPtr module, string name);
-  [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate UInt32 RpcFocus(IntPtr context);
+  [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate void RpcFocusIn(IntPtr context, IntPtr clientInfo);
+  [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate void RpcFocusOut(IntPtr context);
   [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate UInt32 RpcSimpleMessage(IntPtr context, UInt32 message, UInt32 param1, UInt32 param2);
   static IntPtr doubaoRpcModule;
-  static RpcFocus doubaoFocusIn;
-  static RpcFocus doubaoFocusOut;
+  static RpcFocusIn doubaoFocusIn;
+  static RpcFocusOut doubaoFocusOut;
   static RpcSimpleMessage doubaoSimpleMessage;
+  public static string DoubaoRpcPath;
+  static bool doubaoExplicitVoiceCommands;
   public static void SendChar(UInt16 scan, bool keyUp) {
     INPUT[] inputs = new INPUT[1];
     inputs[0].type = 1;
@@ -908,14 +900,33 @@ public static class NativeInput {
     return Marshal.GetDelegateForFunctionPointer(address, typeof(T)) as T;
   }
   static void EnsureDoubaoRpc(string rpcPath) {
-    if (doubaoRpcModule != IntPtr.Zero) return;
+    // Updaters leave an obsolete rpc.dll in the installation root. Match the
+    // running service, including when a newer version is installed but not active.
+    foreach (System.Diagnostics.Process service in System.Diagnostics.Process.GetProcessesByName("ImeService")) {
+      try {
+        string candidate = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(service.MainModule.FileName), "rpc.dll");
+        if (System.IO.File.Exists(candidate)) { rpcPath = candidate; break; }
+      } catch (System.ComponentModel.Win32Exception) {
+        // Fall back to the newest installed version if process access is denied.
+      } catch (InvalidOperationException) {
+        // The service may exit during an update.
+      } finally { service.Dispose(); }
+    }
+    if (doubaoRpcModule != IntPtr.Zero && String.Equals(DoubaoRpcPath, rpcPath, StringComparison.OrdinalIgnoreCase)) return;
+    if (doubaoRpcModule != IntPtr.Zero) {
+      FreeLibrary(doubaoRpcModule);
+      doubaoRpcModule = IntPtr.Zero;
+      DoubaoRpcPath = null;
+    }
     doubaoRpcModule = LoadLibraryW(rpcPath);
     if (doubaoRpcModule == IntPtr.Zero) {
       throw new InvalidOperationException("Unable to load Doubao RPC library " + Marshal.GetLastWin32Error());
     }
-    doubaoFocusIn = LoadExport<RpcFocus>("RpcPipe_FocusIn");
-    doubaoFocusOut = LoadExport<RpcFocus>("RpcPipe_FocusOut");
+    doubaoFocusIn = LoadExport<RpcFocusIn>("RpcPipe_FocusIn");
+    doubaoFocusOut = LoadExport<RpcFocusOut>("RpcPipe_FocusOut");
     doubaoSimpleMessage = LoadExport<RpcSimpleMessage>("RpcPipe_SimpleMessage");
+    doubaoExplicitVoiceCommands = GetProcAddress(doubaoRpcModule, "RpcPipe_FocusInExChecked") != IntPtr.Zero;
+    DoubaoRpcPath = rpcPath;
   }
   static void MakeForeground(IntPtr target, bool setFocus) {
     UInt32 processId;
@@ -941,6 +952,10 @@ public static class NativeInput {
   }
   public static void ToggleDoubaoVoice(string rpcPath, string pipeName) {
     EnsureDoubaoRpc(rpcPath);
+    if (doubaoExplicitVoiceCommands) {
+      ToggleCurrentDoubaoVoice(pipeName);
+      return;
+    }
     IntPtr previousForeground = GetForegroundWindow();
     IntPtr rpcContext = Marshal.StringToHGlobalAnsi(pipeName);
     Form focusWindow = new Form();
@@ -968,9 +983,12 @@ public static class NativeInput {
       }
 
       Thread.Sleep(30);
-      doubaoFocusIn(rpcContext);
+      // FocusIn takes TWO arguments. Omitting clientInfo leaves an arbitrary
+      // pointer in RDX on x64; pass an explicit null for the empty client string.
+      doubaoFocusIn(rpcContext, IntPtr.Zero);
       focusRegistered = true;
-      doubaoSimpleMessage(rpcContext, 0x3e9, 0, 0);
+      UInt32 status = doubaoSimpleMessage(rpcContext, 0x3e9, 0, 0);
+      if (status == UInt32.MaxValue) throw new InvalidOperationException("Doubao voice service did not accept the request.");
       Thread.Sleep(120);
     } finally {
       if (focusRegistered) doubaoFocusOut(rpcContext);
@@ -983,6 +1001,40 @@ public static class NativeInput {
       Marshal.FreeHGlobal(rpcContext);
     }
   }
+  static UInt32 DoubaoMessage(IntPtr context, UInt32 message, UInt32 param) {
+    UInt32 result = doubaoSimpleMessage(context, message, param, 0);
+    if (result == UInt32.MaxValue) throw new InvalidOperationException("Doubao voice service did not accept the request.");
+    return result;
+  }
+  static void WaitForDoubaoRecording(IntPtr context, bool expected) {
+    for (int attempt = 0; attempt < 12; attempt++) {
+      if (((DoubaoMessage(context, 0x3ee, 0) & 1u) != 0) == expected) return;
+      Thread.Sleep(100);
+    }
+    throw new InvalidOperationException(expected
+      ? "Doubao did not enter recording state. Please check its microphone and network status."
+      : "Doubao did not stop recording.");
+  }
+  static void ToggleCurrentDoubaoVoice(string pipeName) {
+    IntPtr context = Marshal.StringToHGlobalAnsi(pipeName);
+    try {
+      // Newer services treat RPC TOGGLE (0x3e9) as stop-only, returning success
+      // without starting anything. Use explicit commands and verify state.
+      // Preserve the editor's focus owner so recognized text goes to that editor.
+      bool recording = (DoubaoMessage(context, 0x3ee, 0) & 1u) != 0;
+      if (recording) {
+        DoubaoMessage(context, 0x3f0, 0); // PRESS_STOP
+        WaitForDoubaoRecording(context, false);
+      } else {
+        DoubaoMessage(context, 0x3ef, 0); // PRESS_START (pre-start)
+        WaitForDoubaoRecording(context, true);
+        DoubaoMessage(context, 0x3f4, 1); // SHOW_WAVE, latched / hands-free
+        WaitForDoubaoRecording(context, true);
+      }
+    } finally {
+      Marshal.FreeHGlobal(context);
+    }
+  }
 }
 '@ -ReferencedAssemblies System.Windows.Forms,System.Drawing
 while (($line = [Console]::In.ReadLine()) -ne $null) {
@@ -991,6 +1043,7 @@ while (($line = [Console]::In.ReadLine()) -ne $null) {
   try {
     $request = $line | ConvertFrom-Json
     $id = [string]$request.id
+    $requestRpcPath = $null
     foreach ($action in $request.actions) {
       if ($action.type -eq 'char') {
         [NativeInput]::SendChar([UInt16]$action.scan, $false)
@@ -1004,14 +1057,21 @@ while (($line = [Console]::In.ReadLine()) -ne $null) {
         Start-Sleep -Milliseconds ([int]$action.ms)
       } elseif ($action.type -eq 'doubaoVoice') {
         [NativeInput]::ToggleDoubaoVoice([string]$action.rpcPath, [string]$action.pipeName)
+        $requestRpcPath = [NativeInput]::DoubaoRpcPath
       }
     }
-    [pscustomobject]@{ id = $id; ok = $true } | ConvertTo-Json -Compress
+    [Console]::Out.WriteLine(([pscustomobject]@{ id = $id; ok = $true; rpcPath = $requestRpcPath } | ConvertTo-Json -Compress))
   } catch {
-    [pscustomobject]@{ id = $id; ok = $false; error = $_.Exception.Message } | ConvertTo-Json -Compress
+    [Console]::Out.WriteLine(([pscustomobject]@{ id = $id; ok = $false; error = $_.Exception.Message } | ConvertTo-Json -Compress))
   }
 }
 `;
+}
+
+function inputSenderBootstrap() {
+  // Read the script from the first stdin line, leaving subsequent lines for
+  // requests. Passing the whole script in argv exceeds Windows' command limit.
+  return '& ([ScriptBlock]::Create([System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String([Console]::In.ReadLine()))))';
 }
 
 function ensureInputSender() {
@@ -1025,7 +1085,7 @@ function ensureInputSender() {
     '-ExecutionPolicy',
     'Bypass',
     '-EncodedCommand',
-    Buffer.from(inputSenderScript(), 'utf16le').toString('base64')
+    Buffer.from(inputSenderBootstrap(), 'utf16le').toString('base64')
   ], {
     windowsHide: true,
     stdio: ['pipe', 'pipe', 'pipe']
@@ -1052,6 +1112,10 @@ function ensureInputSender() {
     rejectPendingInputRequests(`Input sender exited with code ${code}`);
   });
 
+  inputSenderProcess.stdin.write(`${Buffer.from(inputSenderScript(), 'utf8').toString('base64')}\n`, 'utf8', (error) => {
+    if (error) rejectPendingInputRequests(error.message);
+  });
+
   return inputSenderProcess;
 }
 
@@ -1071,7 +1135,7 @@ function handleInputSenderLine(line) {
 
   clearTimeout(pending.timeout);
   inputSenderPending.delete(String(result.id));
-  pending.resolve(result.ok ? { ok: true } : { ok: false, error: result.error || 'Input sender failed.' });
+  pending.resolve(result.ok ? { ok: true, ...(result.rpcPath ? { rpcPath: result.rpcPath } : {}) } : { ok: false, error: result.error || 'Input sender failed.' });
 }
 
 function rejectPendingInputRequests(error) {
@@ -1146,6 +1210,15 @@ function sendNativeShortcut(shortcut) {
 function findDoubaoRpcPath() {
   const roots = [process.env.ProgramFiles, process.env['ProgramFiles(x86)']].filter(Boolean);
   for (const root of roots) {
+    const versions = path.join(root, 'DoubaoIME', 'versions');
+    if (fs.existsSync(versions)) {
+      const names = fs.readdirSync(versions).filter((name) => /^v\d+(\.\d+)*$/.test(name))
+        .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
+      for (const name of names) {
+        const candidate = path.join(versions, name, 'rpc.dll');
+        if (fs.existsSync(candidate)) return candidate;
+      }
+    }
     const candidate = path.join(root, 'DoubaoIME', 'rpc.dll');
     if (fs.existsSync(candidate)) return candidate;
   }
@@ -1160,7 +1233,7 @@ function sendDoubaoVoiceShortcut(shortcut, context) {
     type: 'doubaoVoice',
     rpcPath,
     pipeName: '\\\\.\\pipe\\ObricIme\\oime-server'
-  }]);
+  }]).then((result) => ({ ...result, route: 'doubao-rpc' }));
 }
 
 function sendNativeShortcutSequence(shortcuts) {
@@ -1713,6 +1786,7 @@ function registerVirtualDisplayConnectionEvents() {
     });
   };
   displayMetricsChangedHandler = (_event, display, changedMetrics) => {
+    refitFloatingSurface();
     logDisplayAutomation('display-metrics-changed', { display, changedMetrics });
     scheduleVirtualDisplayConnectionSync({
       checkScale: true,
@@ -1788,15 +1862,6 @@ function stopRepeatShortcut() {
   return { ok: true };
 }
 
-function setSideActionsOpen(nextOpen) {
-  const open = Boolean(nextOpen);
-  if (sideActionsOpen === open) return { ok: true, open: sideActionsOpen };
-
-  sideActionsOpen = open;
-  updateFloatingWindowShape();
-  return { ok: true, open: sideActionsOpen };
-}
-
 function startupPath() {
   return process.env.PORTABLE_EXECUTABLE_FILE || process.execPath;
 }
@@ -1835,6 +1900,14 @@ function broadcastStartup(state = getStartupState()) {
 }
 
 function registerIpc() {
+  ipcMain.on('floating:rail', event => { event.returnValue = floatingPlacement?.rail ?? null; });
+  ipcMain.on('floating:regions', (event, regions) => {
+    if (event.sender === floatingWindow?.webContents && Array.isArray(regions) && regions.length &&
+        regions.every(r => r && [r.x,r.y,r.width,r.height].every(Number.isInteger) && r.width > 0 && r.height > 0)) {
+      floatingWindow.setShape(regions);
+    }
+    event.returnValue = null;
+  });
   ipcMain.handle('config:get', () => config);
   ipcMain.handle('config:save', (_event, nextConfig, options) => saveConfig(nextConfig, options));
   ipcMain.handle('shortcut:send', async (_event, shortcut, context) => {
@@ -1862,7 +1935,6 @@ function registerIpc() {
   ipcMain.handle('text:insert', (_event, text, afterShortcut) => sendText(text, afterShortcut));
   ipcMain.handle('shortcut:startRepeat', (_event, shortcut) => startRepeatShortcut(shortcut));
   ipcMain.handle('shortcut:stopRepeat', () => stopRepeatShortcut());
-  ipcMain.handle('floating:setSideActionsOpen', (_event, open) => setSideActionsOpen(open));
   ipcMain.handle('startup:get', () => getStartupState());
   ipcMain.handle('startup:set', (_event, enabled) => {
     const state = setStartupEnabled(enabled);
@@ -1906,7 +1978,8 @@ if (!gotSingleInstanceLock) {
     }
   });
 
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
+    ({ floatingSurfaceLayout, cornerRail, railSize } = await import('./keyboard-layout.mjs'));
     config = loadConfig();
     registerAssetProtocol();
     registerIpc();

@@ -1,0 +1,102 @@
+.touch-keyboard {
+  --side-button-size: 40px;
+  --punctuation-size: var(--side-button-size);
+  position: relative; width: var(--keyboard-width); height: var(--keyboard-height); overflow: hidden;
+  zoom: var(--keyboard-scale);
+  display: flex; flex-direction: column; gap: 5px;
+  color: #253448; user-select: none; -webkit-user-select: none;
+  background: transparent;
+}
+.layout-slider {
+  position: relative; align-self: flex-end; flex: 0 0 30px;
+  width: min(100%, 108px); padding: 2px; display: grid; grid-template-columns: repeat(3,1fr);
+  place-items: center; border-radius: 15px;
+  border: 1px solid rgb(255 255 255 / calc(var(--glass-strength) * .68));
+  background: linear-gradient(140deg, rgb(226 237 241 / calc(var(--glass-strength) * .92)), rgb(207 222 229 / calc(var(--glass-strength) * .85)));
+  box-shadow: inset 0 1px 3px rgb(83 106 128 / calc(var(--glass-strength) * .12));
+}
+.layout-thumb {
+  position: absolute; left: 2px; top: 2px; bottom: 2px; width: calc((100% - 4px)/3);
+  background: rgb(249 252 253 / var(--glass-strength)); border-radius: 12px;
+  box-shadow: 0 1px 3px rgb(66 89 109 / calc(var(--glass-strength) * .19));
+  transform: translateX(calc(var(--segment) * 100%)); transition: transform 140ms ease-out;
+}
+.layout-slider svg { position: relative; width: 16px; height: 16px; max-width: 90%; pointer-events: none; }
+.layout-slider input {
+  position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; margin: 0;
+  appearance: none; opacity: 0; touch-action: none; cursor: pointer;
+}
+.layout-slider input::-webkit-slider-thumb { appearance: none; width: 33.333%; height: 30px; }
+.layout-slider:has(input:focus-visible) { outline: 2px solid #6b8495; outline-offset: -2px; }
+.key-viewport {
+  flex: 1; min-height: 0; overflow: auto; scrollbar-width: none; overscroll-behavior: contain;
+  direction: rtl; touch-action: pan-x pan-y;
+}
+.round-keys, .windows-keys { direction: ltr; }
+.round-keys { display: grid; gap: 5px; width: max-content; min-width: 100%; }
+.round-keys .key-row { display: flex; justify-content: center; gap: 7px; }
+.dismiss-slot { flex: 0 0 var(--side-button-size); }
+.touch-keyboard .touch-key {
+  flex: 0 0 var(--side-button-size);
+  font: 650 calc(var(--side-button-size) * .46)/1 "Segoe UI", sans-serif;
+  cursor: pointer; touch-action: manipulation;
+}
+.touch-key svg:not(.keyboard-toggle-icon) { width: 50%; height: 50%; stroke-width: 2.35; }
+.touch-keyboard .touch-key[aria-pressed="true"] { box-shadow: inset 0 -3px #61717e; }
+.touch-keyboard .keyboard-dismiss { position: absolute; right: 0; bottom: 0; width: var(--side-button-size); height: var(--side-button-size); }
+.touch-keyboard .keyboard-dismiss:hover { transform: none; }
+/* The 3px gaps between square keys collect more shadow from adjacent keys. */
+.layout-full { --key-shadow-opacity: 0.075; }
+.layout-full .keyboard-dismiss { right: 3px; bottom: 3px; }
+.windows-keys {
+  container-type: inline-size; width: var(--design-width); height: var(--design-keys-height); display: grid;
+  grid-template-rows: minmax(24px, .7fr) repeat(3, 1fr) var(--side-button-size); gap: 3px; overflow: hidden; padding: 3px;
+  border-radius: 7px;
+}
+.windows-keys .key-row { container-type: size; display: grid; grid-template-columns: repeat(31,minmax(0,1fr)); gap: 3px; }
+.windows-keys .key-row:last-child { grid-template-columns: repeat(29,minmax(0,1fr)) repeat(2,calc((var(--side-button-size) - 3px)/2)); }
+.windows-keys .dismiss-slot { grid-column: span 2; }
+.windows-key {
+  --legend-size: clamp(14px, 2.62cqw, 18.4px);
+  position: relative;
+  min-width: 0; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  padding: 0; font: 400 var(--legend-size)/1 "Segoe UI Variable Text", "Segoe UI", sans-serif;
+  color: #24313d; border-radius: clamp(3px,.46cqw,8px); cursor: pointer; touch-action: manipulation;
+}
+/* Leave room between legends and under descending symbols like square brackets. */
+.windows-key:has(small) {
+  gap: 1px; padding-bottom: 1px;
+  font-size: min(var(--legend-size), calc((100cqh - 4px) / 1.68));
+}
+.windows-key small { font-size: .68em; color: #4c5b67; }
+.windows-key[data-control] {
+  --key-highlight: 236 242 247;
+  --key-base: 194 210 222;
+  font-size: calc(var(--legend-size) * .82);
+  font-weight: 450;
+  color: #344a5a;
+}
+.windows-logo {
+  width: calc(var(--legend-size) * .46); height: calc(var(--legend-size) * .46);
+  --pane-offset: calc(var(--legend-size) * .55);
+  margin: calc(-1 * var(--pane-offset)) var(--pane-offset) 0 0;
+  color: #0078d4; background: currentColor;
+  box-shadow: var(--pane-offset) 0, 0 var(--pane-offset), var(--pane-offset) var(--pane-offset);
+}
+.windows-key svg:not(.keyboard-toggle-icon) {
+  width: calc(var(--legend-size) * 1.08); height: calc(var(--legend-size) * 1.08); stroke-width: 1.8;
+}
+.windows-key[aria-pressed="true"] {
+  --key-highlight: 224 242 253;
+  --key-base: 166 209 239;
+  color: #115d90;
+}
+.windows-key[aria-pressed="true"]::after {
+  content: ""; position: absolute; bottom: 2px; left: 50%; transform: translateX(-50%);
+  width: min(30%, 13px); height: 2px; border-radius: 2px; background: #096bb0;
+}
+.windows-key:is([data-key="Tab"],[data-key="Caps"],[data-key="Shift"],[data-key="Enter"],[data-key="Backspace"]) {
+  align-items: flex-start; padding-inline: min(1.85cqw,32px);
+}
+.windows-key:is([data-key="Enter"],[data-key="Backspace"]), .windows-key[data-key="Shift"]:last-child { align-items: flex-end; }
+.windows-key:active { box-shadow: inset 0 1px 3px rgb(70 98 124 / calc(var(--glass-strength) * .24)); }

@@ -1,6 +1,9 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import * as Icons from 'lucide-react';
+import { KeyboardToggleIcon, TouchKeyboard } from './TouchKeyboard';
+import { FloatingSurface } from './FloatingSurface';
+import { KeyboardPreview, previewInput } from './KeyboardPreview';
 import './styles.css';
 
 const LONG_PRESS_MS = 380;
@@ -10,9 +13,10 @@ const DELETE_TO_HEAD_SEQUENCE = ['Ctrl+Shift+Home', 'Backspace'];
 const VOICE_MODE_ORDER = ['wechat', 'lightning'];
 const DeleteToHeadIcon = Icons.ArrowLeftToLine || Icons.CornerUpLeft || Icons.Delete;
 const PUNCTUATION_TOOL_ITEMS = [
-  { id: 'copy', label: '复制', icon: 'Copy', shortcut: 'Ctrl+C' },
-  { id: 'paste', label: '粘贴', icon: 'Clipboard', shortcut: 'Ctrl+V' },
-  { id: 'cut', label: '剪切', icon: 'Scissors', shortcut: 'Ctrl+X' }
+  { id: 'select-all', label: '全选', icon: 'SquareDashedMousePointer', shortcut: 'Ctrl+A', holdShortcut: 'Ctrl+Y', holdLabel: '重做' },
+  { id: 'copy', label: '复制', icon: 'Copy', shortcut: 'Ctrl+C', holdShortcut: 'Ctrl+X', holdLabel: '剪切' },
+  { id: 'paste', label: '粘贴', icon: 'Clipboard', shortcut: 'Ctrl+V', holdShortcut: 'Win+V', holdLabel: '打开剪贴板历史' },
+  { id: 'tab', label: 'Tab', icon: 'ArrowRightToLine', shortcut: 'Tab', holdShortcut: 'Ctrl+Z', holdLabel: '撤销' }
 ];
 const defaultPunctuationTools = {
   screenshot: {
@@ -130,34 +134,14 @@ const previewConfig = {
 const api = window.vibeShortcut || {
   getConfig: async () => {
     const saved = window.localStorage.getItem('vibe-shortcut-preview');
-    return saved ? JSON.parse(saved) : previewConfig;
+    return saved ? JSON.parse(saved) : { ...previewConfig, ...window.vibePreviewConfig };
   },
   saveConfig: async (config) => {
     window.localStorage.setItem('vibe-shortcut-preview', JSON.stringify(config));
     return config;
   },
-  sendShortcut: async (shortcut) => {
-    console.info(`Preview shortcut: ${shortcut}`);
-    return { ok: true };
-  },
-  sendShortcutSequence: async (shortcuts) => {
-    console.info(`Preview shortcut sequence: ${shortcuts.join(', ')}`);
-    return { ok: true };
-  },
-  sendText: async (text, afterShortcut) => {
-    console.info(`Preview text: ${text}${afterShortcut ? ` then ${afterShortcut}` : ''}`);
-    return { ok: true };
-  },
-  insertText: async (text, afterShortcut) => {
-    console.info(`Preview text insert: ${text}${afterShortcut ? ` then ${afterShortcut}` : ''}`);
-    return { ok: true };
-  },
-  startRepeatShortcut: async (shortcut) => {
-    console.info(`Preview repeat shortcut: ${shortcut}`);
-    return { ok: true };
-  },
+  startRepeatShortcut: previewInput?.sendShortcut,
   stopRepeatShortcut: async () => ({ ok: true }),
-  setSideActionsOpen: async () => ({ ok: true }),
   getStartup: async () => ({ enabled: false, supported: false }),
   setStartup: async () => ({ enabled: false, supported: false }),
   openSettings: () => {
@@ -168,13 +152,24 @@ const api = window.vibeShortcut || {
   },
   chooseImage: async () => null,
   onConfigChanged: () => () => {},
-  onStartupChanged: () => () => {}
+  onStartupChanged: () => () => {},
+  ...previewInput
 };
 
 const mode = new URLSearchParams(window.location.search).get('mode') || 'floating';
 
 function App() {
   return mode === 'settings' ? <SettingsApp /> : <FloatingPanel />;
+}
+
+const keyboardPreference = 'vibe-shortcut.last-keyboard-layout';
+
+function lastKeyboardLayout() {
+  try {
+    const saved = window.localStorage.getItem(keyboardPreference);
+    if (saved === 'numbers' || saved === 'full') return saved;
+  } catch { /* Storage may be disabled in a browser preview. */ }
+  return 'letters';
 }
 
 function sleep(ms) {
@@ -190,11 +185,16 @@ function waitForPaint() {
 function FloatingPanel() {
   const [config, setConfig] = useConfig();
   const [activeId, setActiveId] = useState(null);
-  const [sideActionType, setSideActionTypeState] = useState(null);
+  const [sideActionType, setSideActionTypeState] = useState(window.vibeShortcut ? null : 'punctuation');
+  const [lastLayout, setLastLayout] = useState(lastKeyboardLayout);
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
+  const keyboardMode = sideActionType === 'punctuation' && keyboardOpen ? lastLayout : null;
+  const keyboardAnchor = useRef(null);
   const [deleteHeadArmed, setDeleteHeadArmed] = useState(false);
   const repeatDelayRef = useRef(null);
   const repeatingRef = useRef(false);
   const longPressTriggeredRef = useRef(false);
+  const suppressVoiceClickRef = useRef(false);
   const pressedButtonRef = useRef(null);
   const deleteHeadRef = useRef(null);
   const deleteToHeadTimerRef = useRef(null);
@@ -202,13 +202,12 @@ function FloatingPanel() {
   const deleteRepeatTimerRef = useRef(null);
   const deleteRepeatActiveRef = useRef(false);
   const deleteRepeatInFlightRef = useRef(null);
-  const sideActionRequestRef = useRef(0);
-
   useEffect(() => {
+    const onVisibility = () => { if (document.hidden) setKeyboardOpen(false); };
+    document.addEventListener('visibilitychange', onVisibility);
     return () => {
-      sideActionRequestRef.current += 1;
+      document.removeEventListener('visibilitychange', onVisibility);
       stopRepeat();
-      api.setSideActionsOpen(false);
     };
   }, []);
 
@@ -220,42 +219,25 @@ function FloatingPanel() {
   const sideButtonSize = Math.round(buttonSize * 0.78);
   const style = {
     '--button-size': `${buttonSize}px`,
+    '--stack-height': `${buttons.length * buttonSize + (buttons.length - 1) * config.window.gap}px`,
     '--side-button-size': `${sideButtonSize}px`,
-    '--button-gap': `${config.window.gap}px`,
-    '--glass-opacity': config.window.opacity
+    '--button-gap': `${config.window.gap}px`
   };
 
   function setSideActionType(type) {
-    const nextType = type || null;
-    const requestId = sideActionRequestRef.current + 1;
-    sideActionRequestRef.current = requestId;
+    if (type !== 'punctuation') setKeyboardOpen(false);
     setDeleteHeadArmed(false);
+    setSideActionTypeState(type || null);
+  }
 
-    if (nextType) {
-      return api.setSideActionsOpen(true).finally(() => {
-        if (sideActionRequestRef.current !== requestId) return;
-        window.requestAnimationFrame(() => {
-          if (sideActionRequestRef.current === requestId) {
-            setSideActionTypeState(nextType);
-          }
-        });
-      });
+  function chooseKeyboardLayout(layout) {
+    if (!layout) {
+      setKeyboardOpen(false);
       return;
     }
-
-    setSideActionTypeState(null);
-    return new Promise((resolve) => {
-      window.requestAnimationFrame(() => {
-        if (sideActionRequestRef.current !== requestId) {
-          resolve();
-          return;
-        }
-
-        Promise.resolve(api.setSideActionsOpen(false))
-          .catch(() => {})
-          .finally(resolve);
-      });
-    });
+    setLastLayout(layout);
+    try { window.localStorage.setItem(keyboardPreference, layout); }
+    catch { /* The in-memory selection still works for this session. */ }
   }
 
   function pulse(id) {
@@ -271,7 +253,7 @@ function FloatingPanel() {
   async function triggerButton(button) {
     if (isVoiceButton(button)) {
       const activeMode = getActiveVoiceMode(config);
-      await triggerShortcut(`voice:${activeMode.id}`, activeMode.shortcut, {
+      await triggerShortcut(button.id, activeMode.shortcut, {
         kind: 'voice',
         modeId: activeMode.id,
         label: activeMode.label
@@ -299,7 +281,7 @@ function FloatingPanel() {
     else await api.insertText(item.text, item.afterShortcut);
   }
 
-  async function triggerPunctuationTool(tool) {
+  async function triggerPunctuationTool(tool, shortcut = tool.shortcut) {
     pulse(`punctuation:${tool.id}`);
 
     if (tool.id === 'screenshot') {
@@ -308,11 +290,12 @@ function FloatingPanel() {
       await sleep(40);
     }
 
-    await api.sendShortcut(tool.shortcut);
+    await api.sendShortcut(shortcut);
   }
 
   function openVoiceSelector(button, options = {}) {
     longPressTriggeredRef.current = true;
+    suppressVoiceClickRef.current = true;
     if (options.pulseButton !== false) pulse(button.id);
     setSideActionType('voice');
   }
@@ -354,7 +337,7 @@ function FloatingPanel() {
     }
 
     if (isRepeatDeleteButton(button)) {
-      setSideActionType(null);
+      if (!keyboardMode) setSideActionType(null);
       await triggerDeleteToHead();
       return;
     }
@@ -363,14 +346,20 @@ function FloatingPanel() {
   }
 
   function startPress(event, button) {
-    if (event.button === 2) return;
+    if (event.button !== 0) return;
     event.preventDefault();
-    event.currentTarget.setPointerCapture?.(event.pointerId);
+    try {
+      event.currentTarget.setPointerCapture?.(event.pointerId);
+    } catch {
+      // Remote/synthesized pointer events can lack a capturable pointer id.
+      // A normal click must still be able to activate the button.
+    }
+    if (isVoiceButton(button)) suppressVoiceClickRef.current = false;
     longPressTriggeredRef.current = false;
     pressedButtonRef.current = button;
     deleteToHeadTriggeredRef.current = false;
 
-    if (sideActionType) setSideActionType(null);
+    if (sideActionType && !keyboardMode && !isPunctuationButton(button)) setSideActionType(null);
 
     if (isVoiceButton(button)) {
       repeatDelayRef.current = window.setTimeout(() => {
@@ -432,7 +421,7 @@ function FloatingPanel() {
     deleteToHeadTriggeredRef.current = false;
 
     if (pressedButton && isRepeatDeleteButton(pressedButton)) {
-      setSideActionType(null);
+      if (!keyboardMode) setSideActionType(null);
       if (shouldDeleteToHead && !deleteToHeadTriggered) {
         await triggerDeleteToHead();
       } else if (finalize && !wasLongPress && !deleteToHeadTriggered) {
@@ -441,14 +430,23 @@ function FloatingPanel() {
       return;
     }
 
-    if (finalize && pressedButton && isVoiceButton(pressedButton) && !wasLongPress) {
-      triggerButton(pressedButton);
+    if (pressedButton && isVoiceButton(pressedButton)) {
+      suppressVoiceClickRef.current = !finalize || wasLongPress;
       return;
     }
 
     if (finalize && pressedButton && isSendButton(pressedButton) && !wasLongPress) {
       triggerButton(pressedButton);
     }
+  }
+
+  function handleButtonClick(event, button) {
+    if (!isVoiceButton(button)) return;
+    const suppressed = suppressVoiceClickRef.current;
+    suppressVoiceClickRef.current = false;
+    // Keyboard/accessibility clicks have detail=0 and no pointer gesture.
+    if (suppressed && event.detail !== 0) return;
+    return triggerButton(button);
   }
 
   function stopRepeat() {
@@ -515,7 +513,7 @@ function FloatingPanel() {
       window.clearTimeout(repeatDelayRef.current);
       repeatDelayRef.current = null;
     }
-    setSideActionType(null);
+    if (!keyboardMode) setSideActionType(null);
     await stopDeleteRepeat({ waitForInFlight: true });
     await triggerDeleteToHead();
   }
@@ -564,25 +562,19 @@ function FloatingPanel() {
 
     if (sideActionType === 'punctuation') {
       return (
-        <div className="side-action-column punctuation-panel" onPointerDown={(event) => event.stopPropagation()}>
+        <div className={`side-action-column punctuation-panel ${keyboardMode ? 'showing-keyboard' : ''}`} onPointerDown={(event) => event.stopPropagation()}>
           <div className="punctuation-tool-column">
-            {getPunctuationToolItems(config).map((tool) => {
-              const ToolIcon = Icons[tool.icon] || Icons.Circle;
-              return (
-                <button
-                  key={tool.id}
-                  type="button"
-                  className="side-action-button punctuation-action punctuation-tool-action"
-                  title={tool.label}
-                  aria-label={tool.label}
-                  onClick={() => triggerPunctuationTool(tool)}
-                >
-                  <ToolIcon size={Math.round(sideButtonSize * 0.38)} strokeWidth={2.4} />
-                </button>
-              );
-            })}
+            {getPunctuationToolItems(config).map((tool) => (
+              <PunctuationToolButton
+                key={tool.id}
+                tool={tool}
+                iconSize={Math.round(sideButtonSize * 0.38)}
+                onTrigger={triggerPunctuationTool}
+              />
+            ))}
           </div>
           <div className="punctuation-mark-column">
+            <div className="punctuation-mark-list">
             {getPunctuationItems(config).map((item) => (
               <button
                 key={item.id}
@@ -591,9 +583,21 @@ function FloatingPanel() {
                 title={item.label}
                 onClick={() => triggerPunctuationItem(item)}
               >
-                <span className="punctuation-glyph">{item.text}</span>
+                <PunctuationGlyph text={item.text} keySize={buttonSize} />
               </button>
             ))}
+            </div>
+            <button
+              ref={keyboardAnchor}
+              type="button"
+              className="side-action-button punctuation-action keyboard-anchor"
+              title="Toggle keyboard"
+              aria-label="Toggle keyboard"
+              aria-expanded={Boolean(keyboardMode)}
+              onClick={() => setKeyboardOpen(true)}
+            >
+              <KeyboardToggleIcon />
+            </button>
           </div>
         </div>
       );
@@ -613,7 +617,11 @@ function FloatingPanel() {
     );
   }
 
-  return (
+  const voice = getActiveVoiceMode(config);
+  const surface = position => <FloatingSurface config={config} position={position} anchor={keyboardAnchor} sideActionType={sideActionType}
+    layout={keyboardMode} keyboard={keyboardMode && <TouchKeyboard mode={keyboardMode}
+      onMode={chooseKeyboardLayout} onShortcut={api.sendShortcut}
+      onVoice={() => api.sendShortcut(voice.shortcut, {kind: 'voice', modeId: voice.id, label: voice.label})} />}>
     <main
       className={`floating-stage ${sideActionType ? 'has-side-actions' : ''}`}
       onContextMenu={(event) => {
@@ -638,6 +646,7 @@ function FloatingPanel() {
                 onPointerUp={(event) => stopPress(event, true)}
                 onPointerCancel={(event) => stopPress(event, false)}
                 onLostPointerCapture={(event) => stopPress(event, false)}
+                onClick={(event) => handleButtonClick(event, button)}
                 onContextMenu={(event) => handleButtonContextMenu(event, button)}
               >
                 <ButtonIcon button={button} size={Math.round(buttonSize * 0.42)} />
@@ -647,6 +656,82 @@ function FloatingPanel() {
         </section>
       </div>
     </main>
+  </FloatingSurface>;
+  return window.vibeShortcut ? surface() : <KeyboardPreview config={config}>{surface}</KeyboardPreview>;
+}
+
+let punctuationMetrics;
+
+function PunctuationGlyph({ text, keySize }) {
+  const ref = useRef(null);
+  useLayoutEffect(() => {
+    const glyph = ref.current;
+    const font = getComputedStyle(glyph);
+    punctuationMetrics ??= document.createElement('canvas').getContext('2d');
+    if (!punctuationMetrics) return;
+    punctuationMetrics.font = `${font.fontWeight} ${font.fontSize} ${font.fontFamily}`;
+    punctuationMetrics.textAlign = 'center';
+    const { actualBoundingBoxLeft: left, actualBoundingBoxRight: right } = punctuationMetrics.measureText(text);
+    // CJK punctuation often occupies only one side of a full-width character cell.
+    // Keep longer custom labels free to wrap when their ink cannot fit on one line.
+    const fits = left + right <= glyph.parentElement.clientWidth;
+    glyph.style.whiteSpace = fits ? 'pre' : '';
+    glyph.style.translate = fits ? `${(left - right) / 2}px` : '';
+  }, [text, keySize]);
+  return <span className="punctuation-glyph" ref={ref}>{text}</span>;
+}
+
+function PunctuationToolButton({ tool, iconSize, onTrigger }) {
+  const holdTimer = useRef(null);
+  const suppressClick = useRef(false);
+  const ToolIcon = Icons[tool.icon] || Icons.Circle;
+  const holdHint = tool.holdShortcut ? `长按${tool.holdLabel}（${tool.holdShortcut}）` : '';
+
+  function clearHold() {
+    window.clearTimeout(holdTimer.current);
+    holdTimer.current = null;
+  }
+
+  useEffect(() => clearHold, []);
+
+  function startHold(event) {
+    if (!tool.holdShortcut || !event.isPrimary || event.button !== 0) return;
+    clearHold();
+    suppressClick.current = false;
+    holdTimer.current = window.setTimeout(() => {
+      holdTimer.current = null;
+      suppressClick.current = true;
+      onTrigger(tool, tool.holdShortcut);
+    }, LONG_PRESS_MS);
+  }
+
+  function cancelHold(event) {
+    if (!event.isPrimary || holdTimer.current === null) return;
+    clearHold();
+    suppressClick.current = true;
+  }
+
+  function handleClick(event) {
+    if (!suppressClick.current || event.detail === 0) onTrigger(tool);
+    suppressClick.current = false;
+  }
+
+  return (
+    <button
+      type="button"
+      className="side-action-button punctuation-action punctuation-tool-action"
+      title={`${tool.label} · ${tool.shortcut || '未设置'}${holdHint ? ` · ${holdHint}` : ''}`}
+      aria-label={tool.label}
+      aria-description={holdHint || undefined}
+      onPointerDown={startHold}
+      onPointerUp={(event) => { if (event.isPrimary && event.button === 0) clearHold(); }}
+      onPointerLeave={cancelHold}
+      onPointerCancel={cancelHold}
+      onLostPointerCapture={cancelHold}
+      onClick={handleClick}
+    >
+      <ToolIcon size={iconSize} strokeWidth={2.4} />
+    </button>
   );
 }
 
@@ -1167,6 +1252,9 @@ function SettingsApp() {
                 </button>
 
                 <div className="voice-mode-fields">
+                  {/(?:豆包|doubao)/i.test(voiceMode.label) && (
+                    <small>豆包会忽略模拟快捷键，悬浮按钮使用兼容方式启动语音。</small>
+                  )}
                   <div className="field-row">
                     <button type="button" disabled={selected} onClick={() => setActiveVoiceMode(modeId)}>
                       {selected ? '当前使用' : '使用此模式'}
@@ -1320,7 +1408,7 @@ function SettingsApp() {
         <div className="section-heading">
           <div>
             <h2>外观</h2>
-            <p>悬浮框显示样式</p>
+            <p>悬浮栏和键盘的显示样式</p>
           </div>
         </div>
 
@@ -1349,7 +1437,7 @@ function SettingsApp() {
 
           <div className="field-row">
             <label className="field">
-              <span>透明度 {Math.round(draft.window.opacity * 100)}%</span>
+              <span>悬浮栏和键盘透明度 {Math.round(draft.window.opacity * 100)}%</span>
               <input
                 type="range"
                 min="25"

@@ -1,6 +1,13 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('vibeShortcut', {
+  getFloatingRail: () => ipcRenderer.sendSync('floating:rail'),
+  onFloatingRailChanged: callback => {
+    const listener = (_event, rail) => callback(rail);
+    ipcRenderer.on('floating:rail-changed', listener);
+    return () => ipcRenderer.removeListener('floating:rail-changed', listener);
+  },
+  setFloatingRegions: regions => ipcRenderer.sendSync('floating:regions', regions),
   getConfig: () => ipcRenderer.invoke('config:get'),
   saveConfig: (config, options) => ipcRenderer.invoke('config:save', config, options),
   sendShortcut: (shortcut, context) => ipcRenderer.invoke('shortcut:send', shortcut, context),
@@ -9,7 +16,6 @@ contextBridge.exposeInMainWorld('vibeShortcut', {
   insertText: (text, afterShortcut) => ipcRenderer.invoke('text:send', text, afterShortcut),
   startRepeatShortcut: (shortcut) => ipcRenderer.invoke('shortcut:startRepeat', shortcut),
   stopRepeatShortcut: () => ipcRenderer.invoke('shortcut:stopRepeat'),
-  setSideActionsOpen: (open) => ipcRenderer.invoke('floating:setSideActionsOpen', open),
   getStartup: () => ipcRenderer.invoke('startup:get'),
   setStartup: (enabled) => ipcRenderer.invoke('startup:set', enabled),
   openSettings: () => ipcRenderer.invoke('settings:open'),
