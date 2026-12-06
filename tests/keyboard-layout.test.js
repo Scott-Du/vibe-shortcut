@@ -1,6 +1,21 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
+test('all four corners leave space for app controls and share the available height on short screens', async () => {
+  const { cornerRail } = await import('../electron/keyboard-layout.mjs');
+  for (const [height, expectedInset] of [[800, 64], [350, 18], [314, 0]]) {
+    const area = { x: -1024, y: 32, width: 1024, height };
+    for (const corner of ['top-left', 'top-right', 'bottom-left', 'bottom-right']) {
+      const config = { window: { corner, buttonSize: 61, gap: 10 }, buttons: Array(4) };
+      const rail = cornerRail(config, area);
+      const x = rail.x - area.x;
+      const y = rail.y - area.y;
+      assert.equal(corner.endsWith('left') ? x : area.width - x - rail.width, 18);
+      assert.equal(corner.startsWith('top') ? y : area.height - y - rail.height, expectedInset);
+    }
+  }
+});
+
 test('shortcuts and keyboards choose sides independently, preferring left when it fits', async () => {
   const { expansionSide, keyboardLayout } = await import('../electron/keyboard-layout.mjs');
   const area = { width: 900, height: 700 };

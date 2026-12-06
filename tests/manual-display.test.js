@@ -29,7 +29,8 @@ function displayFixture() {
     async getCurrentScreenStatus(point) { return states[point.x < 0 ? 1 : 0]; },
     async applyDisplayProfile(profile, status, originalScale) {
       writes.push({ profile, deviceName: status.deviceName, originalScale });
-      if (originalScale) status.scale = profile.compactScale ? 175 : originalScale;
+      if (profile.scalePercent > 300) return { ok: false, step: 'scale-validate', error: 'Unsupported percentage' };
+      if (originalScale) status.scale = profile.scalePercent ?? (profile.compactScale ? 175 : originalScale);
       const orientation = driver.displayOrientations.indexOf(profile.orientation);
       return { ...status, width: orientation % 2 ? profile.height : profile.width,
         height: orientation % 2 ? profile.width : profile.height, orientation, changed: true };
@@ -147,8 +148,8 @@ test('a manual resolution survives re-opening and is superseded only by a succes
 
 test('the cover preset reduces scale only on apply and restores each screen independently', async () => {
   const f = displayFixture();
-  f.run("config=mergeConfig({schemaVersion:13,displayPresets:DEFAULT_DISPLAY_PRESETS.map(({compactScale,...p})=>p)})");
-  assert.equal(f.run("config.displayPresets[0].compactScale"), true);
+  f.run("config=mergeConfig({schemaVersion:13,displayPresets:DEFAULT_DISPLAY_PRESETS.map(({scalePercent,...p})=>p)})");
+  assert.equal(f.run("config.displayPresets[0].scalePercent"), 175);
   assert.equal(f.writes.length, 0);
   await f.run("applyManualDisplay({presetId:'fold-cover-portrait'})");
   assert.equal(f.states[0].scale, 175);
@@ -164,6 +165,31 @@ test('the cover preset reduces scale only on apply and restores each screen inde
   await f.run("applyManualDisplay({presetId:'fold-inner-portrait'})");
   assert.equal(f.states[0].scale, 300);
   assert.deepEqual(f.saved().virtualDisplay.scaleBeforeCompact, {});
-  f.run("saveConfig({...config,displayPresets:config.displayPresets.map(p=>({...p,compactScale:false}))})");
-  assert.equal(f.run("Boolean(mergeConfig(config).displayPresets[0].compactScale)"), false);
+  f.run("saveConfig({...config,displayPresets:config.displayPresets.map(p=>({...p,scalePercent:125}))})");
+  assert.equal(f.run("mergeConfig(config).displayPresets[0].scalePercent"), 125);
+});
+
+test('explicit manual scaling is persisted only on success and unsupported requests preserve history', async () => {
+  const f = displayFixture();
+  assert.equal((await f.run("applyManualDisplay({orientation:'current',scalePercent:123})")).ok, false);
+  assert.equal(f.writes.length, 0);
+  assert.equal((await f.run("applyManualDisplay({orientation:'current',scalePercent:500})")).ok, false);
+  assert.deepEqual(f.saved().virtualDisplay.scaleBeforeCompact, {});
+  assert.equal((await f.run("applyManualDisplay({orientation:'current',scalePercent:200})")).scale, 200);
+  assert.deepEqual(f.saved().virtualDisplay.lastManualMode, { orientation: 'current', scalePercent: 200 });
+  assert.equal(f.run("mergeConfig(config).virtualDisplay.lastManualMode.scalePercent"), 200);
+  assert.equal((await f.run("applyManualDisplay({orientation:'current',scalePercent:500})")).ok, false);
+  assert.equal(f.saved().virtualDisplay.lastManualMode.scalePercent, 200);
+  await f.run("applyManualDisplay({orientation:'current'})");
+  assert.equal(f.states[0].scale, 300);
+});
+
+test('only the old factory cover setting migrates to 175%; other scaling choices survive', () => {
+  const f = displayFixture();
+  const merge = extra => f.run(`mergeConfig({schemaVersion:14,displayPresets:[{id:'fold-cover-portrait',
+    width:2528,height:1120,orientation:'portrait',${extra}}]}).displayPresets[0]`);
+  assert.equal(merge('compactScale:true').scalePercent,175);
+  assert.equal(merge('compactScale:false').scalePercent,undefined);
+  assert.equal(merge('compactScale:true,width:1896,height:840').compactScale,true);
+  assert.equal(merge('scalePercent:150').scalePercent,150);
 });

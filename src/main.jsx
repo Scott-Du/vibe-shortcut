@@ -113,7 +113,7 @@ const defaultVoiceModes = {
 };
 
 const previewConfig = {
-  schemaVersion: 14,
+  schemaVersion: 15,
   buttons: [
     { id: 'punctuation', label: '标点', iconType: 'lucide', icon: 'Braces', image: '', shortcut: '' },
     { id: 'voice', label: '语音', iconType: 'lucide', icon: 'Mic', image: '', shortcut: 'Ctrl+I' },
@@ -1675,7 +1675,7 @@ function getEditableDisplayPresets(config) {
     return {
       id: preset.id || `preset-${index + 1}`,
       label: preset.label || `设置${index + 1}`,
-      width: preset.width, height: preset.height, compactScale: preset.compactScale === true,
+      width: preset.width, height: preset.height, scalePercent: preset.scalePercent, compactScale: preset.compactScale === true,
       orientation: ['current', 'landscape', 'portrait', 'landscape-flipped', 'portrait-flipped'].includes(preset.orientation)
         ? preset.orientation
         : fallback.orientation

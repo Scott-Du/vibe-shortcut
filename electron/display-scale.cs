@@ -309,22 +309,41 @@ public static partial class VibeVirtualDisplay
         if (TryGetEffectiveDpi(status.DeviceName, out scale, out error)) status.Scale = scale;
     }
 
-    private static bool ApplyScale(VirtualDisplayResult status, int originalScale, bool compact, out string error)
+    private static bool ReadScaleOptions(VirtualDisplayResult status, out LUID adapter, out uint source,
+        out DISPLAYCONFIG_SOURCE_DPI_SCALE_GET limits, out string error)
+    {
+        limits = new DISPLAYCONFIG_SOURCE_DPI_SCALE_GET();
+        if (!TryFindDisplaySource(status.DeviceName, out adapter, out source, out error) ||
+            !TryGetDpiPacket(adapter, source, out limits, out error)) return false;
+
+        int recommended = -limits.minScaleRel;
+        int max = Math.Min(DpiValues.Length - 1, recommended + limits.maxScaleRel);
+        if (recommended < 0 || max < 0) { error = "Windows 返回的缩放范围无效。"; return false; }
+        status.ScaleOptions = new int[max + 1];
+        Array.Copy(DpiValues, status.ScaleOptions, max + 1);
+        return true;
+    }
+
+    private static bool ApplyScale(VirtualDisplayResult status, int originalScale, bool compact, int requestedScale, out string error)
     {
         LUID adapter;
         uint source;
-        if (!TryFindDisplaySource(status.DeviceName, out adapter, out source, out error)) return false;
         DISPLAYCONFIG_SOURCE_DPI_SCALE_GET limits;
-        if (!TryGetDpiPacket(adapter, source, out limits, out error)) return false;
-        int origin = Array.IndexOf(DpiValues, originalScale);
+        if (!ReadScaleOptions(status, out adapter, out source, out limits, out error)) return false;
         int recommended = -limits.minScaleRel;
-        int max = Math.Min(DpiValues.Length - 1, recommended + limits.maxScaleRel);
-        if (origin < 0 || recommended < 0 || max < 0)
+        int max = status.ScaleOptions.Length - 1;
+        int index = Array.IndexOf(status.ScaleOptions, requestedScale);
+        if (requestedScale == 0)
         {
-            error = "无法为当前自定义缩放选择标准档位。";
+            int origin = Array.IndexOf(DpiValues, originalScale);
+            if (origin < 0) { error = "无法为当前自定义缩放选择标准档位。"; return false; }
+            index = Math.Min(max, Math.Max(0, origin - (compact ? 1 : 0)));
+        }
+        else if (index < 0)
+        {
+            error = "此模式的 Windows 缩放范围为 100%–" + status.ScaleOptions[max] + "%，无法应用 " + requestedScale + "%。";
             return false;
         }
-        int index = Math.Min(max, Math.Max(0, origin - (compact ? 1 : 0)));
         int target = DpiValues[index];
         int effective;
         if (!TryGetEffectiveDpi(status.DeviceName, out effective, out error)) return false;

@@ -23,6 +23,7 @@ public sealed class VirtualDisplayResult
     public int PositionX { get; set; }
     public int PositionY { get; set; }
     public string MonitorKey { get; set; }
+    public int[] ScaleOptions { get; set; }
     public int Scale { get; set; }
     public int Orientation { get; set; }
     public List<int[]> Resolutions { get; set; }
@@ -178,6 +179,11 @@ public static partial class VibeVirtualDisplay
         }
         modes.Sort((a, b) => a[0] != b[0] ? b[0].CompareTo(a[0]) : b[1].CompareTo(a[1]));
         status.Resolutions = modes;
+        LUID adapter;
+        uint source;
+        DISPLAYCONFIG_SOURCE_DPI_SCALE_GET limits;
+        string error;
+        ReadScaleOptions(status, out adapter, out source, out limits, out error);
         return status;
     }
 
@@ -190,7 +196,7 @@ public static partial class VibeVirtualDisplay
             modes.Add(new int[] { longest, shortest });
     }
 
-    public static VirtualDisplayResult Apply(string adapterName, string deviceName, int baseWidth, int baseHeight, int orientation, string monitorKey, int originalScale, bool compact)
+    public static VirtualDisplayResult Apply(string adapterName, string deviceName, int baseWidth, int baseHeight, int orientation, string monitorKey, int originalScale, bool compact, int requestedScale)
     {
         var status = GetStatus(adapterName, deviceName);
         if (String.IsNullOrEmpty(deviceName) || !status.Connected)
@@ -206,6 +212,55 @@ public static partial class VibeVirtualDisplay
             Array.IndexOf(DpiValues, originalScale) < 0))
             return NewResult(false, true, adapterName, "scale-validate", "屏幕已改变或当前缩放不支持切换。");
 
+        if (requestedScale != 0 && (originalScale == 0 || Array.IndexOf(DpiValues, requestedScale) < 0))
+            return NewResult(false, true, adapterName, "scale-validate", "请选择有效的缩放百分比。");
+
+        int previousScale = 0;
+        string error = "";
+        if (requestedScale != 0 && !TryGetEffectiveDpi(deviceName, out previousScale, out error))
+            return NewResult(false, true, adapterName, "scale-validate", error);
+
+        var result = ApplyGeometry(status, baseWidth, baseHeight, orientation);
+        if (!result.Ok) return result;
+        if (originalScale == 0)
+        {
+            ReadScale(result);
+            return result;
+        }
+        bool geometryChanged = result.Changed;
+        if (MonitorKey(deviceName) != monitorKey)
+            return NewResult(false, false, adapterName, "detect", "屏幕已改变。");
+        if (ApplyScale(result, originalScale, compact, requestedScale, out error)) return result;
+
+        result.Ok = false;
+        result.Step = "scale";
+        result.Error = error;
+        if (requestedScale != 0)
+        {
+            if (!result.Changed) result.Step = "scale-validate";
+            else if (MonitorKey(deviceName) == monitorKey)
+            {
+                string restoreError = "";
+                var restored = geometryChanged ? ApplyGeometry(result, Math.Max(status.Width, status.Height),
+                    Math.Min(status.Width, status.Height), status.Orientation) : GetStatus(adapterName, deviceName);
+                int effective;
+                if (restored.Ok && restored.Connected && MonitorKey(deviceName) == monitorKey &&
+                    TryGetEffectiveDpi(deviceName, out effective, out restoreError) &&
+                    (effective == previousScale || ApplyScale(restored, previousScale, false, previousScale, out restoreError)))
+                {
+                    result.Step = "scale-validate";
+                    result.Error += " 已恢复原设置。";
+                }
+                else result.Error += " 未能确认原设置已恢复，请刷新当前屏幕。";
+            }
+        }
+        return result;
+    }
+
+    private static VirtualDisplayResult ApplyGeometry(VirtualDisplayResult status, int baseWidth, int baseHeight, int orientation)
+    {
+        string adapterName = status.AdapterName;
+        string deviceName = status.DeviceName;
         int targetWidth = (orientation % 2 == 0) ? baseWidth : baseHeight;
         int targetHeight = (orientation % 2 == 0) ? baseHeight : baseWidth;
         DEVMODE mode;
@@ -239,16 +294,6 @@ public static partial class VibeVirtualDisplay
 
         VirtualDisplayResult verified = WaitForExpected(adapterName, deviceName, targetWidth, targetHeight, orientation);
         verified.Changed = changed || verified.Changed;
-        if (verified.Ok && originalScale != 0)
-        {
-            string error = "屏幕已改变。";
-            if (MonitorKey(deviceName) != monitorKey || !ApplyScale(verified, originalScale, compact, out error))
-            {
-                verified.Ok = false;
-                verified.Step = "scale";
-                verified.Error = "分辨率已就绪，" + error;
-            }
-        }
         return verified;
     }
 
@@ -318,6 +363,7 @@ function normalizeResult(value) {
     deviceName: result.DeviceName || '',
     monitorKey: result.MonitorKey || '',
     scale: Number(result.Scale) || 0,
+    scaleOptions: Array.isArray(result.ScaleOptions) ? result.ScaleOptions : [],
     width: Number(result.Width) || 0,
     height: Number(result.Height) || 0,
     positionX: Number(result.PositionX) || 0,
@@ -427,7 +473,7 @@ function createOrientationDisplayProfile(preset, status) {
 function applyDisplayProfile(profile, status, originalScale = 0) {
   return invokeDisplayMethod('Apply', [status.adapterName, status.deviceName,
     profile.width, profile.height, displayOrientations.indexOf(profile.orientation),
-    status.monitorKey || '', originalScale, profile.compactScale === true]);
+    status.monitorKey || '', originalScale, profile.compactScale === true, profile.scalePercent ?? 0]);
 }
 
 function createLatestIntentQueue() {

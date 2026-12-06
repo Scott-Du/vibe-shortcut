@@ -20,8 +20,16 @@ export function railSize(config) {
 export function cornerRail(config, area) {
   const { width, height } = railSize(config);
   const { corner } = config.window;
-  return { x: area.x + (corner.includes('right') ? area.width - width - 18 : 18),
-    y: area.y + (corner.includes('bottom') ? area.height - height - 18 : 18), width, height };
+  const freeX = Math.max(0, area.width - width);
+  const freeY = Math.max(0, area.height - height);
+  const sideInset = Math.min(18, Math.floor(freeX / 2));
+  // Leave room above or below the rail for application title bars and actions.
+  const verticalInset = Math.min(64, Math.floor(freeY / 2));
+  return {
+    x: area.x + (corner.endsWith('right') ? freeX - sideInset : sideInset),
+    y: area.y + (corner.startsWith('bottom') ? freeY - verticalInset : verticalInset),
+    width, height
+  };
 }
 
 // Reserve space on both sides without making the transparent space clickable.

@@ -936,8 +936,7 @@ button {
 }
 
 .display-preset-card .item-config-header .field { flex: 1; }
-.display-scale-choice { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #43576b; }
-.display-scale-choice input { margin: 0; }
+.display-scale-range { color: #586779; font-size: 12px; }
 .display-apply-row {
   display: flex;
   align-items: center;

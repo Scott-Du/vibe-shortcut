@@ -37,7 +37,7 @@ const DEFAULT_PUNCTUATION_TOOLS = {
     shortcut: 'Ctrl+Q'
   }
 };
-const { presets: DEFAULT_DISPLAY_PRESETS, initialId: INITIAL_DISPLAY_PRESET_ID } = require('./display-presets.json');
+const { presets: DEFAULT_DISPLAY_PRESETS, initialId: INITIAL_DISPLAY_PRESET_ID, standardScales } = require('./display-presets.json');
 const DEFAULT_VIRTUAL_DISPLAY = {
   adapterName: GAMEVIEWER_ADAPTER_NAME,
   lastOrientation: 'portrait',
@@ -47,7 +47,7 @@ const DEFAULT_REMOTE_AUTOMATION = {
   resetFloatingWindow: true
 };
 const DEFAULT_CONFIG = {
-  schemaVersion: 14,
+  schemaVersion: 15,
   buttons: [
     {
       id: 'punctuation',
@@ -118,6 +118,7 @@ const DEFAULT_CONFIG = {
 
 let floatingWindow;
 let floatingPlacement;
+let floatingRailDragged = false;
 let floatingSurfaceLayout;
 let cornerRail;
 let railSize;
@@ -189,6 +190,13 @@ function mergeConfig(value) {
   if (rawSchemaVersion < 14) {
     const cover = next.displayPresets.find(preset => preset.id === 'fold-cover-portrait');
     if (cover) cover.compactScale = true;
+  }
+  if (rawSchemaVersion < 15) {
+    const cover = next.displayPresets.find(p => p.id === 'fold-cover-portrait');
+    if (cover?.compactScale && cover.width === 2528 && cover.height === 1120 && cover.orientation === 'portrait') {
+      delete cover.compactScale;
+      cover.scalePercent = 175;
+    }
   }
   next.virtualDisplay = mergeVirtualDisplay(displayHistory, next.displayPresets);
   next.remoteAutomation = mergeRemoteAutomation(rawValue.remoteAutomation);
@@ -277,6 +285,11 @@ function mergeDisplayPresets(value) {
   return source.map((preset, index) => normalizeDisplayPreset(preset, index));
 }
 
+function scaleSettings(mode) {
+  if (standardScales.includes(mode.scalePercent)) return { scalePercent: mode.scalePercent };
+  return mode.compactScale === true ? { compactScale: true } : {};
+}
+
 function normalizeDisplayPreset(value, index = 0) {
   const preset = value && typeof value === 'object' ? value : {};
   const id = preset.id ? String(preset.id) : `preset-${index + 1}`;
@@ -287,7 +300,7 @@ function normalizeDisplayPreset(value, index = 0) {
     id,
     label: preset.label ? String(preset.label) : `设置${index + 1}`,
     orientation,
-    ...(preset.compactScale === true ? { compactScale: true } : {}),
+    ...scaleSettings(preset),
     ...normalizeResolution(preset.width, preset.height)
   };
 }
@@ -301,7 +314,7 @@ function mergeVirtualDisplay(value, displayPresets) {
   const manual = source.lastManualMode;
   const lastManualMode = !lastPreset && manual && (manual.orientation === 'current' || displayOrientations.includes(manual.orientation))
     ? { ...normalizeResolution(manual.width, manual.height), orientation: manual.orientation,
-        ...(manual.compactScale === true ? { compactScale: true } : {}) } : null;
+        ...scaleSettings(manual) } : null;
   const fallbackPreset = displayPresets.find(preset => preset.id === INITIAL_DISPLAY_PRESET_ID) || displayPresets[0];
   return {
     adapterName: GAMEVIEWER_ADAPTER_NAME,
@@ -583,6 +596,7 @@ function applyFloatingPlacement(next) {
 }
 
 function createFloatingWindow() {
+  floatingRailDragged = false;
   floatingPlacement = defaultFloatingPlacement();
   floatingWindow = createInputWindow(floatingPlacement.bounds);
   floatingWindow.setShape([floatingPlacement.rail]);
@@ -592,6 +606,7 @@ function createFloatingWindow() {
     updateTrayMenu();
   });
   floatingWindow.on('show', () => updateTrayMenu());
+  floatingWindow.on('will-move', () => { floatingRailDragged = true; });
   floatingWindow.on('moved', refitFloatingSurface);
   floatingWindow.on('hide', () => updateTrayMenu());
   floatingWindow.on('closed', () => {
@@ -636,8 +651,12 @@ function createSettingsWindow() {
 
 function resizeFloatingWindow(keepPosition = false) {
   if (!floatingWindow || floatingWindow.isDestroyed()) return;
-  if (keepPosition) refitFloatingSurface();
-  else applyFloatingPlacement(defaultFloatingPlacement());
+  if (keepPosition && floatingRailDragged) {
+    refitFloatingSurface();
+  } else {
+    floatingRailDragged = false;
+    applyFloatingPlacement(defaultFloatingPlacement());
+  }
   floatingWindow.setAlwaysOnTop(true, 'screen-saver');
 }
 
@@ -770,7 +789,7 @@ function displayPresetMenuLabel(preset, index) {
     'portrait-flipped': '纵向翻转'
   }[normalized.orientation] || normalized.orientation;
   const size = effectiveDisplayDimensions(normalized);
-  return `${normalized.label} · ${normalized.width ? `${size.width} × ${size.height}` : '沿用当前分辨率'} · ${orientationText}`;
+  return `${normalized.label} · ${normalized.width ? `${size.width} × ${size.height}` : '沿用当前分辨率'} · ${orientationText}${normalized.scalePercent ? ` · ${normalized.scalePercent}%` : ''}`;
 }
 
 function broadcastConfig() {
@@ -1398,6 +1417,9 @@ function applyManualDisplay(request) {
   if (!profile || (profile.orientation !== 'current' && !displayOrientations.includes(profile.orientation))) {
     return { ok: false, error: '请选择有效的显示方向或预设。' };
   }
+  if (profile.scalePercent != null && !standardScales.includes(profile.scalePercent)) {
+    return { ok: false, error: '请选择有效的缩放百分比。' };
+  }
   const screenPoint = currentScreenPoint();
   const revision = virtualDisplayIntent.begin();
   return virtualDisplayIntent.enqueue(revision, async () => {
@@ -1409,10 +1431,10 @@ function applyManualDisplay(request) {
     const { monitorKey, scale } = status;
     const savedScales = config.virtualDisplay.scaleBeforeCompact;
     const savedScale = savedScales[monitorKey] || 0;
-    const compact = profile.compactScale === true;
-    if (compact && (!monitorKey || !scale)) return { ok: false, error: '无法读取这块屏幕的缩放。' };
-    const originalScale = savedScale || (compact ? scale : 0);
-    if (compact && !savedScale) {
+    const overrideScale = profile.scalePercent != null || profile.compactScale === true;
+    if (overrideScale && (!monitorKey || !scale)) return { ok: false, error: '无法读取这块屏幕的缩放。' };
+    const originalScale = savedScale || (overrideScale ? scale : 0);
+    if (overrideScale && !savedScale) {
       // Keep the original even if a mode change fails midway or another preset is queued.
       saveConfig({ ...config, virtualDisplay: { ...config.virtualDisplay,
         scaleBeforeCompact: { ...savedScales, [monitorKey]: originalScale } } },
@@ -1421,17 +1443,17 @@ function applyManualDisplay(request) {
     const result = await applyDisplayProfile(target, status, originalScale);
     if (!virtualDisplayIntent.isCurrent(revision)) return { ok: false, stale: true };
     const scaleBeforeCompact = { ...config.virtualDisplay.scaleBeforeCompact };
-    if (compact && !savedScale && ['detect', 'validate', 'scale-validate', 'display-test'].includes(result.step)) {
+    if (overrideScale && !savedScale && ['detect', 'validate', 'scale-validate', 'display-test'].includes(result.step)) {
       delete scaleBeforeCompact[monitorKey];
       saveConfig({ ...config, virtualDisplay: { ...config.virtualDisplay, scaleBeforeCompact } },
         { preserveFloatingBounds: true, preserveVirtualDisplayIntent: true });
     }
     if (result.ok) {
-      if (!compact && savedScale && result.scale === savedScale) delete scaleBeforeCompact[monitorKey];
+      if (!overrideScale && savedScale && result.scale === savedScale) delete scaleBeforeCompact[monitorKey];
       saveConfig({ ...config, virtualDisplay: { ...config.virtualDisplay, scaleBeforeCompact,
         lastPresetId: presetId || '', lastOrientation: target.orientation,
         lastManualMode: presetId ? null : { ...normalizeResolution(profile.width, profile.height), orientation: profile.orientation,
-          ...(compact ? { compactScale: true } : {}) } } },
+          ...scaleSettings(profile) } } },
       { preserveFloatingBounds: true, preserveVirtualDisplayIntent: true });
       settingsWindow?.webContents.send('display:changed');
     }
@@ -1502,7 +1524,7 @@ function registerVirtualDisplayConnectionEvents() {
   displayAddedHandler = scheduleVirtualDisplayConnectionSync;
   displayRemovedHandler = scheduleVirtualDisplayConnectionSync;
   displayMetricsChangedHandler = () => {
-    refitFloatingSurface();
+    resizeFloatingWindow(true);
     scheduleVirtualDisplayConnectionSync();
   };
   screen.on('display-added', displayAddedHandler);
