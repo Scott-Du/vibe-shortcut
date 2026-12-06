@@ -4,14 +4,14 @@ const fs = require('fs');
 const path = require('path');
 const {
   GAMEVIEWER_ADAPTER_NAME,
-  applyVirtualDisplayProfile,
+  applyDisplayProfile,
+  displayOrientations,
   createOrientationDisplayProfile,
   createLatestIntentQueue,
-  getVirtualDisplayConfiguredScale,
-  getVirtualDisplayEffectiveScale,
+  getCurrentScreenModes,
+  getCurrentScreenStatus,
   getVirtualDisplayStatus,
-  readGameViewerConfiguredScale,
-  reapplyVirtualDisplayScale
+  normalizeResolution
 } = require('./virtual-display');
 const { GameViewerSessionWatcher } = require('./gameviewer-session');
 const {
@@ -37,23 +37,17 @@ const DEFAULT_PUNCTUATION_TOOLS = {
     shortcut: 'Ctrl+Q'
   }
 };
-const DEFAULT_DISPLAY_PRESETS = [
-  { id: 'preset-1', label: '设置一', orientation: 'portrait', target: 'gameviewer-virtual' },
-  { id: 'preset-2', label: '设置二', orientation: 'landscape', target: 'gameviewer-virtual' }
-];
+const { presets: DEFAULT_DISPLAY_PRESETS, initialId: INITIAL_DISPLAY_PRESET_ID } = require('./display-presets.json');
 const DEFAULT_VIRTUAL_DISPLAY = {
   adapterName: GAMEVIEWER_ADAPTER_NAME,
   lastOrientation: 'portrait',
-  lastPresetId: 'preset-1'
+  lastPresetId: INITIAL_DISPLAY_PRESET_ID
 };
 const DEFAULT_REMOTE_AUTOMATION = {
-  refreshVirtualDisplayScale: true,
   resetFloatingWindow: true
 };
-const UU_SCALE_SETTLE_DELAY_MS = 4000;
-const UU_SCALE_VERIFY_DELAY_MS = 1800;
 const DEFAULT_CONFIG = {
-  schemaVersion: 11,
+  schemaVersion: 14,
   buttons: [
     {
       id: 'punctuation',
@@ -152,22 +146,6 @@ function configPath() {
   return path.join(app.getPath('userData'), 'config.json');
 }
 
-function displayAutomationLogPath() {
-  return path.join(app.getPath('userData'), 'display-automation.log');
-}
-
-function logDisplayAutomation(event, details = {}) {
-  try {
-    fs.appendFileSync(
-      displayAutomationLogPath(),
-      `${new Date().toISOString()} ${event} ${JSON.stringify(details)}\n`,
-      'utf8'
-    );
-  } catch {
-    // Diagnostics must never interrupt display recovery.
-  }
-}
-
 function mergeConfig(value) {
   const rawValue = value && typeof value === 'object' ? value : {};
   const rawSchemaVersion = Number(rawValue.schemaVersion) || 1;
@@ -200,8 +178,19 @@ function mergeConfig(value) {
   next.buttons = ensureRequiredButtons(next.buttons);
   next.punctuationItems = mergePunctuationItems(rawValue.punctuationItems);
   next.punctuationTools = mergePunctuationTools(rawValue.punctuationTools);
-  next.displayPresets = mergeDisplayPresets(rawValue.displayPresets, rawSchemaVersion);
-  next.virtualDisplay = mergeVirtualDisplay(rawValue.virtualDisplay, next.displayPresets);
+  let displayPresets = rawValue.displayPresets;
+  let displayHistory = rawValue.virtualDisplay;
+  if (rawSchemaVersion < 13 && Array.isArray(displayPresets)) {
+    const migrated = migrateFoldPresets(displayPresets, displayHistory?.lastPresetId);
+    displayPresets = migrated.presets;
+    displayHistory = { ...displayHistory, lastPresetId: migrated.lastPresetId };
+  }
+  next.displayPresets = mergeDisplayPresets(displayPresets);
+  if (rawSchemaVersion < 14) {
+    const cover = next.displayPresets.find(preset => preset.id === 'fold-cover-portrait');
+    if (cover) cover.compactScale = true;
+  }
+  next.virtualDisplay = mergeVirtualDisplay(displayHistory, next.displayPresets);
   next.remoteAutomation = mergeRemoteAutomation(rawValue.remoteAutomation);
   next.voiceModes = mergeVoiceModes(rawValue.voiceModes, legacyVoiceButton, rawSchemaVersion);
   next.voiceModes = reconcileVoiceButtonShortcut(next.voiceModes, legacyVoiceButton, rawSchemaVersion);
@@ -264,55 +253,70 @@ function mergePunctuationTools(value) {
   };
 }
 
-function mergeDisplayPresets(value, schemaVersion = DEFAULT_CONFIG.schemaVersion) {
-  const source = Array.isArray(value) && value.length ? value : DEFAULT_DISPLAY_PRESETS;
-  const presets = source
-    .map((preset, index) => normalizeDisplayPreset(preset, index, schemaVersion))
-    .filter(Boolean);
-  return presets.length ? presets : DEFAULT_DISPLAY_PRESETS.map((preset, index) => normalizeDisplayPreset(preset, index));
+function migrateFoldPresets(previous, lastPresetId) {
+  const custom = [];
+  for (const preset of previous) {
+    if (!preset) continue;
+    const stock = DEFAULT_DISPLAY_PRESETS.find(item => item.id === preset.id);
+    const oldOrientation = { 'preset-1': 'portrait', 'preset-2': 'landscape' }[preset.id];
+    const oldName = /^(设置([一二12])?)?$/.test(preset.label ?? '');
+    const innerSize = preset.width == null && preset.height == null ||
+      (Number(preset.width) === 2504 && Number(preset.height) === 2312);
+    if (oldOrientation && oldName && innerSize && (!preset.orientation || preset.orientation === oldOrientation)) {
+      if (lastPresetId === preset.id) lastPresetId = 'fold-inner-' + oldOrientation;
+    } else if (!stock) {
+      custom.push(preset);
+    }
+  }
+  const stockPresets = DEFAULT_DISPLAY_PRESETS.map(item => previous.find(preset => preset?.id === item.id) || item);
+  return { presets: [...stockPresets, ...custom], lastPresetId };
 }
 
-function normalizeDisplayPreset(value, index = 0, schemaVersion = DEFAULT_CONFIG.schemaVersion) {
+function mergeDisplayPresets(value) {
+  const source = Array.isArray(value) && value.length ? value : DEFAULT_DISPLAY_PRESETS;
+  return source.map((preset, index) => normalizeDisplayPreset(preset, index));
+}
+
+function normalizeDisplayPreset(value, index = 0) {
   const preset = value && typeof value === 'object' ? value : {};
-  const fallback = DEFAULT_DISPLAY_PRESETS[index] || DEFAULT_DISPLAY_PRESETS[0];
   const id = preset.id ? String(preset.id) : `preset-${index + 1}`;
-  const migrateBuiltInPreset = schemaVersion < 6 && ['preset-1', 'preset-2'].includes(id);
-  const orientation = migrateBuiltInPreset
-    ? fallback.orientation
-    : (['landscape', 'portrait', 'landscape-flipped', 'portrait-flipped'].includes(preset.orientation)
-        ? preset.orientation
-        : fallback.orientation);
+  const orientation = preset.orientation === 'current' || displayOrientations.includes(preset.orientation)
+    ? preset.orientation : 'current';
 
   return {
     id,
     label: preset.label ? String(preset.label) : `设置${index + 1}`,
     orientation,
-    target: 'gameviewer-virtual'
+    ...(preset.compactScale === true ? { compactScale: true } : {}),
+    ...normalizeResolution(preset.width, preset.height)
   };
 }
 
 function mergeVirtualDisplay(value, displayPresets) {
   const source = value && typeof value === 'object' ? value : {};
-  const orientations = ['landscape', 'portrait', 'landscape-flipped', 'portrait-flipped'];
-  const lastOrientation = orientations.includes(source.lastOrientation)
+  const lastOrientation = displayOrientations.includes(source.lastOrientation)
     ? source.lastOrientation
     : DEFAULT_VIRTUAL_DISPLAY.lastOrientation;
-  const requestedPresetId = source.lastPresetId ? String(source.lastPresetId) : '';
-  const matchingPreset = displayPresets.find((preset) => preset.id === requestedPresetId)
-    || displayPresets.find((preset) => preset.orientation === lastOrientation)
-    || displayPresets[0];
-
+  const lastPreset = displayPresets.find(preset => preset.id === source.lastPresetId);
+  const manual = source.lastManualMode;
+  const lastManualMode = !lastPreset && manual && (manual.orientation === 'current' || displayOrientations.includes(manual.orientation))
+    ? { ...normalizeResolution(manual.width, manual.height), orientation: manual.orientation,
+        ...(manual.compactScale === true ? { compactScale: true } : {}) } : null;
+  const fallbackPreset = displayPresets.find(preset => preset.id === INITIAL_DISPLAY_PRESET_ID) || displayPresets[0];
   return {
     adapterName: GAMEVIEWER_ADAPTER_NAME,
-    lastOrientation: matchingPreset?.orientation || lastOrientation,
-    lastPresetId: matchingPreset?.id || DEFAULT_VIRTUAL_DISPLAY.lastPresetId
+    lastOrientation,
+    lastPresetId: lastPreset?.id || (lastManualMode ? '' : fallbackPreset.id),
+    lastManualMode,
+    scaleBeforeCompact: Object.fromEntries(Object.entries(source.scaleBeforeCompact || {}).filter(
+      ([key, scale]) => key && Number.isInteger(scale) && scale >= 100 && scale <= 500
+    ))
   };
 }
 
 function mergeRemoteAutomation(value) {
   const source = value && typeof value === 'object' ? value : {};
   return {
-    refreshVirtualDisplayScale: source.refreshVirtualDisplayScale !== false,
     resetFloatingWindow: source.resetFloatingWindow !== false
   };
 }
@@ -370,7 +374,7 @@ function mergeVoiceModes(value, legacyVoiceButton, schemaVersion) {
 }
 
 function reconcileVoiceButtonShortcut(voiceModes, legacyVoiceButton, schemaVersion) {
-  if (schemaVersion >= DEFAULT_CONFIG.schemaVersion) return voiceModes;
+  if (schemaVersion >= 11) return voiceModes;
 
   const legacyShortcut = String(legacyVoiceButton?.shortcut || '').trim();
   if (!legacyShortcut) return voiceModes;
@@ -426,7 +430,7 @@ function saveConfig(nextConfig, options = {}) {
     && previousDisplaySignature !== nextDisplaySignature
     && !options.preserveVirtualDisplayIntent
   ) {
-    beginVirtualDisplayIntent();
+    virtualDisplayIntent.begin();
   }
   fs.mkdirSync(path.dirname(configPath()), { recursive: true });
   fs.writeFileSync(configPath(), JSON.stringify(config, null, 2), 'utf8');
@@ -456,8 +460,19 @@ function clamp(value, min, max) {
   return Math.min(Math.max(value, min), max);
 }
 
-function delay(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+function screenForRail(bounds, rail) {
+  return screen.getDisplayMatching({
+    x: bounds.x + rail.x, y: bounds.y + rail.y, width: rail.width, height: rail.height
+  });
+}
+
+function currentScreenPoint() {
+  const display = floatingPlacement && floatingWindow && !floatingWindow.isDestroyed()
+    ? screenForRail(floatingWindow.getBounds(), floatingPlacement.rail)
+    : screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+  if (display.nativeOrigin) return { x: display.nativeOrigin.x + 1, y: display.nativeOrigin.y + 1 };
+  const { x, y, width, height } = display.bounds;
+  return screen.dipToScreenPoint({ x: x + Math.floor(width / 2), y: y + Math.floor(height / 2) });
 }
 
 function defaultFloatingPlacement() {
@@ -557,7 +572,10 @@ function refitFloatingSurface() {
 function applyFloatingPlacement(next) {
   const current = floatingWindow.getBounds();
   const previousRail = floatingPlacement?.rail;
+  const changedScreen = settingsWindow && floatingPlacement &&
+    screenForRail(floatingPlacement.bounds, previousRail).id !== screenForRail(next.bounds, next.rail).id;
   floatingPlacement = next;
+  if (changedScreen) settingsWindow.webContents.send('display:changed');
   if (Object.keys(next.bounds).some(key => current[key] !== next.bounds[key])) floatingWindow.setBounds(next.bounds);
   if (!previousRail || Object.keys(next.rail).some(key => previousRail[key] !== next.rail[key])) {
     floatingWindow.webContents.send('floating:rail-changed', next.rail);
@@ -745,12 +763,14 @@ function scheduleFloatingWindowReset(delay = 800) {
 function displayPresetMenuLabel(preset, index) {
   const normalized = normalizeDisplayPreset(preset, index);
   const orientationText = {
+    current: '沿用当前方向',
     landscape: '横向',
     portrait: '纵向',
     'landscape-flipped': '横向翻转',
     'portrait-flipped': '纵向翻转'
   }[normalized.orientation] || normalized.orientation;
-  return `${normalized.label} · ${orientationText} · 跟随系统`;
+  const size = effectiveDisplayDimensions(normalized);
+  return `${normalized.label} · ${normalized.width ? `${size.width} × ${size.height}` : '沿用当前分辨率'} · ${orientationText}`;
 }
 
 function broadcastConfig() {
@@ -1363,116 +1383,60 @@ async function sendShortcutSequence(shortcuts) {
 }
 
 async function applyDisplayPresetFromTray(preset) {
-  const intentRevision = beginVirtualDisplayIntent();
-  const normalized = rememberVirtualDisplayPreset(preset, {
-    preserveVirtualDisplayIntent: true
-  });
-  const result = await applyDisplayPreset(normalized, { intentRevision });
-  if (result.stale || !virtualDisplayIntent.isCurrent(intentRevision)) return result;
-  const failedStep = [...result.results].reverse().find((step) => !step.ok);
-  const waitingForConnection = !result.ok && failedStep?.step === 'detect' && !failedStep.connected;
-  const appliedPreset = result.preset || normalized;
-  const appliedDimensions = effectiveDisplayDimensions(appliedPreset);
-
-  if (result.ok && config.remoteAutomation.resetFloatingWindow) {
-    scheduleFloatingWindowReset(800);
-  }
-
-  if (tray && typeof tray.displayBalloon === 'function') {
-    tray.displayBalloon({
-      title: waitingForConnection ? 'UU 虚拟屏未连接' : (result.ok ? '已切换 UU 虚拟屏方向' : 'UU 虚拟屏方向切换失败'),
-      content: waitingForConnection
-        ? '连接 UU 虚拟屏后，请再次点击该方向。'
-        : result.ok
-          ? `${appliedDimensions.width} × ${appliedDimensions.height}，沿用系统当前像素尺寸与缩放。`
-          : failedStep?.error || '请检查当前虚拟屏是否支持该方向。'
-    });
-  } else if (!result.ok && !waitingForConnection) {
-    dialog.showErrorBox('UU 虚拟屏方向切换失败', failedStep?.error || '请检查当前虚拟屏是否支持该方向。');
-  }
-
+  const result = await applyManualDisplay({ presetId: preset.id });
+  if (result.stale) return result;
+  const title = result.ok ? '屏幕预设' : '无法应用屏幕预设';
+  const content = result.ok ? `${preset.label} · ${result.width} × ${result.height}` : result.error;
+  if (tray?.displayBalloon) tray.displayBalloon({ title, content });
+  else if (!result.ok) dialog.showErrorBox(title, content);
   return result;
 }
 
-function rememberVirtualDisplayPreset(preset, saveOptions = {}) {
-  const normalized = normalizeDisplayPreset(preset);
-  const nextConfig = {
-    ...config,
-    virtualDisplay: {
-      ...config.virtualDisplay,
-      lastOrientation: normalized.orientation,
-      lastPresetId: normalized.id
+function applyManualDisplay(request) {
+  const presetId = request?.presetId;
+  const profile = presetId ? config.displayPresets.find(item => item.id === presetId) : request;
+  if (!profile || (profile.orientation !== 'current' && !displayOrientations.includes(profile.orientation))) {
+    return { ok: false, error: '请选择有效的显示方向或预设。' };
+  }
+  const screenPoint = currentScreenPoint();
+  const revision = virtualDisplayIntent.begin();
+  return virtualDisplayIntent.enqueue(revision, async () => {
+    const status = await getCurrentScreenStatus(screenPoint);
+    if (!virtualDisplayIntent.isCurrent(revision)) return { ok: false, stale: true };
+    if (!status.ok || !status.connected) return { ok: false, error: status.error || '当前屏幕已断开。' };
+    const target = createOrientationDisplayProfile(profile, status);
+    if (!target) return { ok: false, error: '分辨率无效，请重新选择。' };
+    const { monitorKey, scale } = status;
+    const savedScales = config.virtualDisplay.scaleBeforeCompact;
+    const savedScale = savedScales[monitorKey] || 0;
+    const compact = profile.compactScale === true;
+    if (compact && (!monitorKey || !scale)) return { ok: false, error: '无法读取这块屏幕的缩放。' };
+    const originalScale = savedScale || (compact ? scale : 0);
+    if (compact && !savedScale) {
+      // Keep the original even if a mode change fails midway or another preset is queued.
+      saveConfig({ ...config, virtualDisplay: { ...config.virtualDisplay,
+        scaleBeforeCompact: { ...savedScales, [monitorKey]: originalScale } } },
+      { preserveFloatingBounds: true, preserveVirtualDisplayIntent: true });
     }
-  };
-  saveConfig(nextConfig, {
-    preserveFloatingBounds: true,
-    ...saveOptions
+    const result = await applyDisplayProfile(target, status, originalScale);
+    if (!virtualDisplayIntent.isCurrent(revision)) return { ok: false, stale: true };
+    const scaleBeforeCompact = { ...config.virtualDisplay.scaleBeforeCompact };
+    if (compact && !savedScale && ['detect', 'validate', 'scale-validate', 'display-test'].includes(result.step)) {
+      delete scaleBeforeCompact[monitorKey];
+      saveConfig({ ...config, virtualDisplay: { ...config.virtualDisplay, scaleBeforeCompact } },
+        { preserveFloatingBounds: true, preserveVirtualDisplayIntent: true });
+    }
+    if (result.ok) {
+      if (!compact && savedScale && result.scale === savedScale) delete scaleBeforeCompact[monitorKey];
+      saveConfig({ ...config, virtualDisplay: { ...config.virtualDisplay, scaleBeforeCompact,
+        lastPresetId: presetId || '', lastOrientation: target.orientation,
+        lastManualMode: presetId ? null : { ...normalizeResolution(profile.width, profile.height), orientation: profile.orientation,
+          ...(compact ? { compactScale: true } : {}) } } },
+      { preserveFloatingBounds: true, preserveVirtualDisplayIntent: true });
+      settingsWindow?.webContents.send('display:changed');
+    }
+    return result;
   });
-  return config.displayPresets.find((item) => item.id === normalized.id) || normalized;
-}
-
-function beginVirtualDisplayIntent() {
-  return virtualDisplayIntent.begin();
-}
-
-function applyDisplayPreset(preset, options = {}) {
-  const intentRevision = Number.isInteger(options.intentRevision)
-    ? options.intentRevision
-    : virtualDisplayIntent.current();
-  return virtualDisplayIntent.enqueue(
-    intentRevision,
-    () => applyDisplayPresetNow(preset, { ...options, intentRevision })
-  );
-}
-
-async function applyDisplayPresetNow(preset, options = {}) {
-  const normalized = normalizeDisplayPreset(preset);
-  const status = options.sourceStatus || await readVirtualDisplayStatus();
-  if (!virtualDisplayIntent.isCurrent(options.intentRevision)) {
-    return { ok: false, stale: true, results: [] };
-  }
-  if (!status.connected) {
-    return {
-      ok: false,
-      preset: normalized,
-      candidateIndex: 0,
-      results: [{
-        ...status,
-        ok: false,
-        step: 'detect',
-        error: status.error || 'UU 虚拟屏未连接，请连接后再选择方向。'
-      }]
-    };
-  }
-
-  const orientationProfile = createOrientationDisplayProfile(normalized, status);
-  if (!orientationProfile) {
-    return {
-      ok: false,
-      preset: normalized,
-      candidateIndex: 0,
-      results: [{
-        ...status,
-        ok: false,
-        step: 'display',
-        error: '无法从 UU 虚拟屏读取当前设备的有效分辨率。'
-      }]
-    };
-  }
-
-  const displayResult = rememberVirtualDisplayStatus(
-    await applyVirtualDisplayProfile(orientationProfile, config.virtualDisplay.adapterName)
-  );
-  return {
-    ok: displayResult.ok,
-    preset: orientationProfile,
-    candidateIndex: 0,
-    results: [{
-      ...displayResult,
-      profile: orientationProfile,
-      candidateIndex: 0
-    }]
-  };
 }
 
 function effectiveDisplayDimensions(preset) {
@@ -1495,315 +1459,56 @@ function rememberVirtualDisplayStatus(status) {
   return status;
 }
 
-async function readVirtualDisplayStatus() {
-  return rememberVirtualDisplayStatus(
-    await getVirtualDisplayStatus(config.virtualDisplay.adapterName)
-  );
-}
-
-async function waitForConnectedVirtualDisplay(isCurrent) {
-  let status;
-  for (let attempt = 0; attempt < 7; attempt += 1) {
-    if (!isCurrent()) return { ok: false, stale: true, step: 'scale-refresh' };
-    status = await readVirtualDisplayStatus();
-    if (status.connected && status.deviceName) return status;
-    if (attempt < 6) await delay(300);
-  }
-  return status || {
-    ok: false,
-    connected: false,
-    step: 'detect',
-    error: 'UU 会话已连接，但尚未检测到虚拟屏。'
-  };
-}
-
-async function readUuTargetScale(status, isCurrent) {
-  let cacheResult;
-  for (let attempt = 0; attempt < 4; attempt += 1) {
-    if (!isCurrent()) return { ok: false, stale: true, step: 'scale-config' };
-    cacheResult = readGameViewerConfiguredScale(status.deviceName);
-    if (cacheResult.ok) {
-      return { ...cacheResult, source: 'uu-cache' };
-    }
-    if (attempt < 3) await delay(250);
-  }
-
-  if (!isCurrent()) return { ok: false, stale: true, step: 'scale-config' };
-  const displayResult = await getVirtualDisplayConfiguredScale(config.virtualDisplay.adapterName);
-  if (!displayResult.ok) return cacheResult || displayResult;
-  return {
-    ...displayResult,
-    source: 'display-config',
-    scale: displayResult.scale
-  };
-}
-
-async function refreshUuVirtualDisplayScale(sessionRevision) {
-  const isCurrent = () => (
-    gameViewerSessionConnected === true
-    && sessionRevision === gameViewerSessionRevision
-  );
-  const status = await waitForConnectedVirtualDisplay(isCurrent);
-  if (!status.connected || status.stale) return status;
-
-  const target = await readUuTargetScale(status, isCurrent);
-  if (!target.ok || target.stale || !isCurrent()) return target;
-
-  logDisplayAutomation('scale-target', {
-    sessionRevision,
-    deviceName: status.deviceName,
-    width: status.width,
-    height: status.height,
-    targetScale: target.scale,
-    source: target.source
-  });
-
-  // UU finishes its display/capture initialization after Windows announces the
-  // monitor. Applying before that point only changes the scale briefly.
-  await delay(UU_SCALE_SETTLE_DELAY_MS);
-  if (!isCurrent()) return { ok: false, stale: true, step: 'scale-settle' };
-
-  const firstResult = rememberVirtualDisplayStatus(
-    await reapplyVirtualDisplayScale(target.scale, config.virtualDisplay.adapterName)
-  );
-  logDisplayAutomation('scale-reapply', {
-    sessionRevision,
-    attempt: 1,
-    targetScale: target.scale,
-    result: firstResult
-  });
-  if (!firstResult.ok || !isCurrent()) {
-    return {
-      ...firstResult,
-      requestedScale: target.scale,
-      scaleSource: target.source
-    };
-  }
-
-  await delay(UU_SCALE_VERIFY_DELAY_MS);
-  if (!isCurrent()) return { ok: false, stale: true, step: 'scale-verify' };
-
-  let effectiveResult = await getVirtualDisplayEffectiveScale(config.virtualDisplay.adapterName);
-  logDisplayAutomation('scale-effective-verify', {
-    sessionRevision,
-    attempt: 1,
-    targetScale: target.scale,
-    result: effectiveResult
-  });
-
-  let result = firstResult;
-  if (!effectiveResult.ok || effectiveResult.scale !== target.scale) {
-    result = rememberVirtualDisplayStatus(
-      await reapplyVirtualDisplayScale(target.scale, config.virtualDisplay.adapterName)
-    );
-    logDisplayAutomation('scale-reapply', {
-      sessionRevision,
-      attempt: 2,
-      targetScale: target.scale,
-      result
-    });
-    if (!result.ok || !isCurrent()) {
-      return {
-        ...result,
-        requestedScale: target.scale,
-        scaleSource: target.source
-      };
-    }
-
-    await delay(450);
-    if (!isCurrent()) return { ok: false, stale: true, step: 'scale-verify' };
-    effectiveResult = await getVirtualDisplayEffectiveScale(config.virtualDisplay.adapterName);
-    logDisplayAutomation('scale-effective-verify', {
-      sessionRevision,
-      attempt: 2,
-      targetScale: target.scale,
-      result: effectiveResult
-    });
-  }
-
-  if (!effectiveResult.ok || effectiveResult.scale !== target.scale) {
-    return {
-      ...effectiveResult,
-      ok: false,
-      step: 'effective-scale-verify',
-      error: effectiveResult.error || `UU 虚拟屏实际缩放未保持为 ${target.scale}%。`,
-      requestedScale: target.scale,
-      scaleSource: target.source
-    };
-  }
-
-  return {
-    ...result,
-    effectiveScale: effectiveResult.scale,
-    requestedScale: target.scale,
-    scaleSource: target.source
-  };
-}
-
-function notifyScaleRefreshFailure(result) {
-  if (!result || result.stale || !gameViewerSessionConnected) return;
-  const message = result.error || '无法读取或重新应用 UU 虚拟屏的缩放配置。';
-  if (tray && typeof tray.displayBalloon === 'function') {
-    tray.displayBalloon({
-      title: 'UU 虚拟屏缩放刷新失败',
-      content: message
-    });
-  }
-}
-
-async function applyRemoteSessionAutomation(connected, options = {}) {
-  const automation = config.remoteAutomation || DEFAULT_REMOTE_AUTOMATION;
-  const sessionRevision = options.sessionRevision ?? gameViewerSessionRevision;
-
-  if (sessionRevision !== gameViewerSessionRevision) return;
-
+async function updateRemoteWindowPosition(connected, revision) {
   if (connected) {
-    const result = automation.refreshVirtualDisplayScale
-      ? await refreshUuVirtualDisplayScale(sessionRevision)
-      : await readVirtualDisplayStatus();
-    if (automation.refreshVirtualDisplayScale && !result.ok) {
-      notifyScaleRefreshFailure(result);
-    }
+    const status = await getVirtualDisplayStatus(config.virtualDisplay.adapterName);
+    if (revision !== gameViewerSessionRevision) return;
+    rememberVirtualDisplayStatus(status);
   } else {
     virtualDisplayNativeOrigin = undefined;
   }
-
-  if (sessionRevision !== gameViewerSessionRevision) return;
-  if ((options.connectionChanged || options.entrySync) && automation.resetFloatingWindow) {
-    scheduleFloatingWindowReset(800);
-  }
+  if (config.remoteAutomation.resetFloatingWindow) scheduleFloatingWindowReset(800);
 }
 
-function scheduleGameViewerSessionAutomation(connected, options = {}) {
-  const connectionChanged = gameViewerSessionConnected !== connected;
+function scheduleGameViewerSessionAutomation(connected) {
+  if (gameViewerSessionConnected === connected) return;
   gameViewerSessionConnected = connected;
-  gameViewerSessionRevision += 1;
-  const sessionRevision = gameViewerSessionRevision;
+  const revision = ++gameViewerSessionRevision;
   clearTimeout(gameViewerSessionAutomationTimer);
-  beginVirtualDisplayIntent();
-  logDisplayAutomation('session-scheduled', {
-    connected,
-    connectionChanged,
-    reason: options.reason || 'session-event',
-    sessionRevision
-  });
   gameViewerSessionAutomationTimer = setTimeout(() => {
-    gameViewerSessionAutomationTimer = undefined;
-    applyRemoteSessionAutomation(connected, {
-      connectionChanged,
-      entrySync: options.entrySync ?? (connectionChanged && connected),
-      sessionRevision
-    }).catch(() => undefined);
+    updateRemoteWindowPosition(connected, revision).catch(() => undefined);
   }, connected ? 700 : 250);
 }
 
 function registerGameViewerSessionAutomation() {
   gameViewerSessionWatcher = new GameViewerSessionWatcher({
-    onSessionChanged: ({ connected }) => scheduleGameViewerSessionAutomation(connected, {
-      reason: 'uu-session-log'
-    })
+    onSessionChanged: ({ connected }) => scheduleGameViewerSessionAutomation(connected)
   }).start();
 }
 
-function scheduleVirtualDisplayConnectionSync(options = {}) {
-  const revision = virtualDisplayConnectionSyncRevision + 1;
-  virtualDisplayConnectionSyncRevision = revision;
+function scheduleVirtualDisplayConnectionSync() {
+  const revision = ++virtualDisplayConnectionSyncRevision;
   clearTimeout(virtualDisplayConnectionSyncTimer);
   virtualDisplayConnectionSyncTimer = setTimeout(async () => {
-    virtualDisplayConnectionSyncTimer = undefined;
-    let status;
-
-    for (let attempt = 0; attempt < 4; attempt += 1) {
-      if (revision !== virtualDisplayConnectionSyncRevision) return;
-      status = await getVirtualDisplayStatus(config.virtualDisplay.adapterName);
-      if (status.connected) break;
-      if (attempt < 3) await delay(250);
-    }
-
-    if (revision !== virtualDisplayConnectionSyncRevision || !status) return;
-    if (status.connected) {
-      rememberVirtualDisplayStatus(status);
-      if (gameViewerSessionConnected !== true) {
-        scheduleGameViewerSessionAutomation(true, {
-          reason: options.reason || 'display-connected'
-        });
-        return;
-      }
-
-      if (options.checkScale && config.remoteAutomation?.refreshVirtualDisplayScale) {
-        const [configuredScale, effectiveScale] = await Promise.all([
-          getVirtualDisplayConfiguredScale(config.virtualDisplay.adapterName),
-          getVirtualDisplayEffectiveScale(config.virtualDisplay.adapterName)
-        ]);
-        if (revision !== virtualDisplayConnectionSyncRevision) return;
-
-        logDisplayAutomation('topology-scale-check', {
-          reason: options.reason || 'display-event',
-          deviceName: status.deviceName,
-          configuredScale: configuredScale.scale,
-          effectiveScale: effectiveScale.scale,
-          configuredOk: configuredScale.ok,
-          effectiveOk: effectiveScale.ok
-        });
-
-        if (
-          configuredScale.ok
-          && effectiveScale.ok
-          && configuredScale.scale !== effectiveScale.scale
-        ) {
-          scheduleGameViewerSessionAutomation(true, {
-            entrySync: false,
-            reason: 'effective-scale-mismatch'
-          });
-        }
-      }
-      return;
-    }
-
-    if (gameViewerSessionConnected === true) {
-      scheduleGameViewerSessionAutomation(false, {
-        reason: options.reason || 'display-disconnected'
-      });
-    }
-  }, Number(options.delay) || 500);
+    const status = await getVirtualDisplayStatus(config.virtualDisplay.adapterName);
+    if (revision !== virtualDisplayConnectionSyncRevision || !status.ok) return;
+    rememberVirtualDisplayStatus(status);
+    if (status.connected || gameViewerSessionConnected === true) scheduleGameViewerSessionAutomation(status.connected);
+    settingsWindow?.webContents.send('display:changed');
+  }, 500);
 }
 
 function registerVirtualDisplayConnectionEvents() {
-  displayAddedHandler = (_event, display) => {
-    logDisplayAutomation('display-added', { display });
-    scheduleVirtualDisplayConnectionSync({
-      checkScale: true,
-      delay: 500,
-      reason: 'display-added'
-    });
-  };
-  displayRemovedHandler = (_event, display) => {
-    logDisplayAutomation('display-removed', { display });
-    scheduleVirtualDisplayConnectionSync({
-      checkScale: true,
-      delay: 500,
-      reason: 'display-removed'
-    });
-  };
-  displayMetricsChangedHandler = (_event, display, changedMetrics) => {
+  displayAddedHandler = scheduleVirtualDisplayConnectionSync;
+  displayRemovedHandler = scheduleVirtualDisplayConnectionSync;
+  displayMetricsChangedHandler = () => {
     refitFloatingSurface();
-    logDisplayAutomation('display-metrics-changed', { display, changedMetrics });
-    scheduleVirtualDisplayConnectionSync({
-      checkScale: true,
-      delay: 500,
-      reason: 'display-metrics-changed'
-    });
+    scheduleVirtualDisplayConnectionSync();
   };
   screen.on('display-added', displayAddedHandler);
   screen.on('display-removed', displayRemovedHandler);
   screen.on('display-metrics-changed', displayMetricsChangedHandler);
-
-  // A one-time startup sync covers launching Vibe Shortcut during an active UU session.
-  scheduleVirtualDisplayConnectionSync({
-    checkScale: true,
-    delay: 500
-  });
-  logDisplayAutomation('startup-sync-scheduled');
+  scheduleVirtualDisplayConnectionSync();
 }
 
 function unregisterVirtualDisplayConnectionEvents() {
@@ -1909,7 +1614,11 @@ function registerIpc() {
     event.returnValue = null;
   });
   ipcMain.handle('config:get', () => config);
-  ipcMain.handle('config:save', (_event, nextConfig, options) => saveConfig(nextConfig, options));
+  ipcMain.handle('config:save', (_event, nextConfig, options) => saveConfig({
+    ...nextConfig, virtualDisplay: config.virtualDisplay
+  }, options));
+  ipcMain.handle('display:modes', () => getCurrentScreenModes(currentScreenPoint()));
+  ipcMain.handle('display:apply', (_event, request) => applyManualDisplay(request));
   ipcMain.handle('shortcut:send', async (_event, shortcut, context) => {
     let result;
     try {

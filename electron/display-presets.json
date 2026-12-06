@@ -1,0 +1,27 @@
+{
+  "initialId": "fold-inner-portrait",
+  "presets": [
+    {
+      "id": "fold-cover-portrait",
+      "label": "外屏纵向",
+      "width": 2528,
+      "height": 1120,
+      "orientation": "portrait",
+      "compactScale": true
+    },
+    {
+      "id": "fold-inner-portrait",
+      "label": "内屏纵向",
+      "width": 2504,
+      "height": 2312,
+      "orientation": "portrait"
+    },
+    {
+      "id": "fold-inner-landscape",
+      "label": "内屏横向",
+      "width": 2504,
+      "height": 2312,
+      "orientation": "landscape"
+    }
+  ]
+}

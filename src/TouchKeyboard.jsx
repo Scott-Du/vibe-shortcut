@@ -23,7 +23,10 @@ const fullRows = [
   [key('Ctrl'), key('Fn'), key('Win'), key('Alt'), key('Voice'), key('Space', 'Space', 9), key('Alt'), key('Ctrl'),
     key('Left'), key('Down'), key('Right'), key('Dismiss')]
 ];
-const letterRows = [alpha(letters[0]), alpha(letters[1]), [key('Shift'), ...alpha(letters[2]), key('Space'), key('Dismiss')]];
+const letterRows = [
+  alpha(letters[0]), alpha(letters[1]),
+  [key('Shift'), ...alpha('zxc'), key('Space'), ...alpha('vbnm'), key('Dismiss')]
+];
 const numericRows = [
   [...alpha('789'), key('Subtract', '−')],
   [...alpha('456'), key('Add', '+')],

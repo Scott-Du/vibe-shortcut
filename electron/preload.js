@@ -10,6 +10,13 @@ contextBridge.exposeInMainWorld('vibeShortcut', {
   setFloatingRegions: regions => ipcRenderer.sendSync('floating:regions', regions),
   getConfig: () => ipcRenderer.invoke('config:get'),
   saveConfig: (config, options) => ipcRenderer.invoke('config:save', config, options),
+  getDisplayModes: () => ipcRenderer.invoke('display:modes'),
+  applyDisplay: request => ipcRenderer.invoke('display:apply', request),
+  onDisplayChanged: callback => {
+    const listener = () => callback();
+    ipcRenderer.on('display:changed', listener);
+    return () => ipcRenderer.removeListener('display:changed', listener);
+  },
   sendShortcut: (shortcut, context) => ipcRenderer.invoke('shortcut:send', shortcut, context),
   sendShortcutSequence: (shortcuts) => ipcRenderer.invoke('shortcut:sendSequence', shortcuts),
   sendText: (text, afterShortcut) => ipcRenderer.invoke('text:send', text, afterShortcut),

@@ -2,6 +2,8 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import * as Icons from 'lucide-react';
 import { KeyboardToggleIcon, TouchKeyboard } from './TouchKeyboard';
+import foldPresets from '../electron/display-presets.json';
+import { DisplaySettings } from './DisplaySettings';
 import { FloatingSurface } from './FloatingSurface';
 import { KeyboardPreview, previewInput } from './KeyboardPreview';
 import './styles.css';
@@ -32,17 +34,13 @@ const defaultPunctuationItems = [
   { id: 'exclamation', label: '感叹号', text: '！' },
   { id: 'quote', label: '中文引号', text: '「」', afterShortcut: 'Left' }
 ];
-const defaultDisplayPresets = [
-  { id: 'preset-1', label: '设置一', orientation: 'portrait', target: 'gameviewer-virtual' },
-  { id: 'preset-2', label: '设置二', orientation: 'landscape', target: 'gameviewer-virtual' }
-];
+const defaultDisplayPresets = foldPresets.presets;
 const defaultVirtualDisplay = {
   adapterName: 'GameViewer Virtual Display Adapter',
   lastOrientation: 'portrait',
-  lastPresetId: 'preset-1'
+  lastPresetId: foldPresets.initialId
 };
 const defaultRemoteAutomation = {
-  refreshVirtualDisplayScale: true,
   resetFloatingWindow: true
 };
 const SETTINGS_SECTIONS = [
@@ -115,7 +113,7 @@ const defaultVoiceModes = {
 };
 
 const previewConfig = {
-  schemaVersion: 11,
+  schemaVersion: 14,
   buttons: [
     { id: 'punctuation', label: '标点', iconType: 'lucide', icon: 'Braces', image: '', shortcut: '' },
     { id: 'voice', label: '语音', iconType: 'lucide', icon: 'Mic', image: '', shortcut: 'Ctrl+I' },
@@ -140,6 +138,8 @@ const api = window.vibeShortcut || {
     window.localStorage.setItem('vibe-shortcut-preview', JSON.stringify(config));
     return config;
   },
+  getDisplayModes: async () => ({ ok: false, connected: false, error: '请在桌面应用中查看当前屏幕。' }),
+  onDisplayChanged: () => () => {},
   startRepeatShortcut: previewInput?.sendShortcut,
   stopRepeatShortcut: async () => ({ ok: true }),
   getStartup: async () => ({ enabled: false, supported: false }),
@@ -987,14 +987,14 @@ function SettingsApp() {
     }));
   }
 
-  function addDisplayPreset() {
+  function addDisplayPreset(selection) {
     const id = `preset-${Date.now()}`;
     const index = displayPresets.length + 1;
     commitDraft((current) => ({
       ...current,
       displayPresets: [
         ...getEditableDisplayPresets(current),
-        { id, label: `设置${index}`, orientation: 'landscape', target: 'gameviewer-virtual' }
+        { id, label: `设置${index}`, ...selection }
       ]
     }));
   }
@@ -1463,103 +1463,10 @@ function SettingsApp() {
   }
 
   function renderDisplaySection() {
-    return (
-      <div className="settings-section-page">
-        <div className="section-heading">
-          <div>
-            <h2>屏幕</h2>
-            <p>UU 虚拟屏预设</p>
-          </div>
-          <button className="small-icon-button" type="button" onClick={addDisplayPreset} title="新增屏幕预设">
-            <Icons.Plus size={17} />
-          </button>
-        </div>
-
-        <div className="form-section virtual-display-section">
-          <div className="virtual-display-target">
-            <span className="virtual-display-icon"><Icons.Monitor size={18} /></span>
-            <span>
-              <strong>UU 虚拟屏</strong>
-              <small>仅操作 GameViewer Virtual Display Adapter</small>
-              <small>分辨率跟随 UU；连接后可重放 UU 当前缩放</small>
-            </span>
-          </div>
-        </div>
-
-        <div className="form-section remote-automation-section">
-          <label className="switch-field">
-            <span>
-              <strong>连接后刷新 UU 缩放</strong>
-              <small>读取本次设备的 UU 缩放配置并重新应用，不固定比例</small>
-            </span>
-            <input
-              type="checkbox"
-              checked={remoteAutomation.refreshVirtualDisplayScale}
-              onChange={(event) => setRemoteAutomationPatch({ refreshVirtualDisplayScale: event.target.checked })}
-            />
-          </label>
-          <label className="switch-field">
-            <span>
-              <strong>恢复悬浮窗默认位置</strong>
-              <small>UU 连接或断开后回到外观中设置的角落</small>
-            </span>
-            <input
-              type="checkbox"
-              checked={remoteAutomation.resetFloatingWindow}
-              onChange={(event) => setRemoteAutomationPatch({ resetFloatingWindow: event.target.checked })}
-            />
-          </label>
-        </div>
-
-        <div className="display-preset-list">
-          {displayPresets.map((preset, index) => (
-            <div className="display-preset-card" key={preset.id}>
-              <div className="item-config-header">
-                <strong>{preset.label || `设置${index + 1}`}</strong>
-                <div className="row-actions">
-                  <button type="button" onClick={() => moveDisplayPreset(preset.id, -1)} title="上移" disabled={index === 0}>
-                    <Icons.ArrowUp size={15} />
-                  </button>
-                  <button type="button" onClick={() => moveDisplayPreset(preset.id, 1)} title="下移" disabled={index === displayPresets.length - 1}>
-                    <Icons.ArrowDown size={15} />
-                  </button>
-                  <button type="button" onClick={() => removeDisplayPreset(preset.id)} title="删除预设" disabled={displayPresets.length <= 1}>
-                    <Icons.Trash2 size={15} />
-                  </button>
-                </div>
-              </div>
-
-              <div className="field-row">
-                <label className="field">
-                  <span>名称</span>
-                  <input
-                    value={preset.label}
-                    onChange={(event) => updateDisplayPreset(preset.id, { label: event.target.value })}
-                  />
-                </label>
-                <label className="field">
-                  <span>方向</span>
-                  <select
-                    value={preset.orientation}
-                    onChange={(event) => updateDisplayPreset(preset.id, { orientation: event.target.value })}
-                  >
-                    <option value="landscape">横向</option>
-                    <option value="portrait">纵向</option>
-                    <option value="landscape-flipped">横向翻转</option>
-                    <option value="portrait-flipped">纵向翻转</option>
-                  </select>
-                </label>
-              </div>
-
-              <div className="system-display-note">
-                <Icons.Info size={15} />
-                <span>手动点击预设时只切换方向，沿用系统当前像素尺寸与缩放。</span>
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-    );
+    return <DisplaySettings api={api} presets={displayPresets} history={config?.virtualDisplay || defaultVirtualDisplay} onAdd={addDisplayPreset}
+      onUpdate={updateDisplayPreset} onRemove={removeDisplayPreset} onMove={moveDisplayPreset}
+      resetWindow={remoteAutomation.resetFloatingWindow}
+      onResetWindowChange={resetFloatingWindow => setRemoteAutomationPatch({ resetFloatingWindow })} />;
   }
 
   function renderSystemSection() {
@@ -1768,10 +1675,10 @@ function getEditableDisplayPresets(config) {
     return {
       id: preset.id || `preset-${index + 1}`,
       label: preset.label || `设置${index + 1}`,
-      orientation: ['landscape', 'portrait', 'landscape-flipped', 'portrait-flipped'].includes(preset.orientation)
+      width: preset.width, height: preset.height, compactScale: preset.compactScale === true,
+      orientation: ['current', 'landscape', 'portrait', 'landscape-flipped', 'portrait-flipped'].includes(preset.orientation)
         ? preset.orientation
-        : fallback.orientation,
-      target: 'gameviewer-virtual'
+        : fallback.orientation
     };
   });
 }
@@ -1781,7 +1688,6 @@ function getRemoteAutomation(config) {
     ? config.remoteAutomation
     : defaultRemoteAutomation;
   return {
-    refreshVirtualDisplayScale: source.refreshVirtualDisplayScale !== false,
     resetFloatingWindow: source.resetFloatingWindow !== false
   };
 }
