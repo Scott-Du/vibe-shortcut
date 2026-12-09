@@ -1,0 +1,170 @@
+2026-12-09 14:20:32,289 Started target=300%
+2026-12-09 14:20:32,292 Topology: EDO1420 phys \\.\DISPLAY2 eff=175% rec=175% range=[-3,3] | XMI27A1 phys \\.\DISPLAY1 eff=175% rec=100% range=[0,5]
+2026-12-09 14:23:15,963 Topology: DELD0E6 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5]
+2026-12-09 14:23:15,966 DELD0E6 \\.\DISPLAY5 found eff=175% rec=150% range=[-2,5] want rel=5 +5ms
+2026-12-09 14:23:16,530 DELD0E6 kick rel 4->5 eff 175->250->300 +569ms
+2026-12-09 14:23:16,682 DELD0E6 \\.\DISPLAY5 found eff=175% rec=150% range=[-2,5] want rel=5 +721ms
+2026-12-09 14:23:17,021 DELD0E6 kick rel 4->5 eff 175->250->300 +1060ms
+2026-12-09 14:23:22,907 Topology: DELD0E6 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5] | EDO1420 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5] | MTT1337 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5]
+2026-12-09 14:23:22,908 DELD0E6 \\.\DISPLAY5 found eff=175% rec=150% range=[-2,5] want rel=5 +8ms
+2026-12-09 14:23:23,414 DELD0E6 kick rel 4->5 eff 175->250->300 +514ms
+2026-12-09 14:23:23,417 EDO1420 \\.\DISPLAY5 found eff=300% rec=150% range=[-2,5] want rel=5 +517ms
+2026-12-09 14:23:24,697 Topology: DELD0E6 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5]
+2026-12-09 14:23:24,762 DELD0E6 \\.\DISPLAY5 found eff=175% rec=150% range=[-2,5] want rel=5 +103ms
+2026-12-09 14:23:25,331 DELD0E6 kick rel 4->5 eff 175->250->300 +672ms
+2026-12-09 14:23:34,545 Topology: DELD0E6 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5] | EDO1420 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5] | MTT1337 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5]
+2026-12-09 14:23:34,547 DELD0E6 \\.\DISPLAY5 found eff=175% rec=150% range=[-2,5] want rel=5 +4ms
+2026-12-09 14:23:34,871 DELD0E6 kick rel 4->5 eff 175->250->300 +328ms
+2026-12-09 14:23:34,872 EDO1420 \\.\DISPLAY5 found eff=300% rec=150% range=[-2,5] want rel=5 +329ms
+2026-12-09 14:23:36,160 Topology: DELD0E6 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5]
+2026-12-09 14:23:36,163 DELD0E6 \\.\DISPLAY5 found eff=175% rec=150% range=[-2,5] want rel=5 +5ms
+2026-12-09 14:23:36,662 DELD0E6 kick rel 4->5 eff 175->250->300 +504ms
+2026-12-09 14:24:50,616 Topology: EDO1420 phys \\.\DISPLAY1 eff=175% rec=175% range=[-3,3] | XMI27A1 phys \\.\DISPLAY2 eff=175% rec=100% range=[0,5]
+2026-12-09 14:24:51,048 Topology: EDO1420 phys \\.\DISPLAY2 eff=175% rec=175% range=[-3,3]
+2026-12-09 14:24:51,501 Topology: EDO1420 phys \\.\DISPLAY2 eff=175% rec=200% range=[-4,3]
+2026-12-09 14:24:52,319 Topology: EDO1420 phys \\.\DISPLAY2 eff=175% rec=175% range=[-3,3] | XMI27A1 phys \\.\DISPLAY1 eff=175% rec=100% range=[0,5]
+2026-12-09 14:24:57,983 Topology: DELD0E6 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5]
+2026-12-09 14:24:57,985 DELD0E6 \\.\DISPLAY5 found eff=175% rec=150% range=[-2,5] want rel=5 +4ms
+2026-12-09 14:24:58,531 DELD0E6 kick rel 4->5 eff 175->250->300 +550ms
+2026-12-09 14:24:59,047 DELD0E6 \\.\DISPLAY5 found eff=175% rec=150% range=[-2,5] want rel=5 +1066ms
+2026-12-09 14:24:59,501 DELD0E6 kick rel 4->5 eff 175->250->300 +1519ms
+2026-12-09 14:25:04,950 Topology: DELD0E6 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5] | EDO1420 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5] | MTT1337 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5]
+2026-12-09 14:25:04,953 DELD0E6 \\.\DISPLAY5 found eff=175% rec=150% range=[-2,5] want rel=5 +31ms
+2026-12-09 14:25:05,369 DELD0E6 kick rel 4->5 eff 175->250->300 +447ms
+2026-12-09 14:25:05,370 EDO1420 \\.\DISPLAY5 found eff=300% rec=150% range=[-2,5] want rel=5 +448ms
+2026-12-09 14:25:06,691 Topology: DELD0E6 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5]
+2026-12-09 14:25:06,699 DELD0E6 \\.\DISPLAY5 found eff=175% rec=150% range=[-2,5] want rel=5 +11ms
+2026-12-09 14:25:07,232 DELD0E6 kick rel 4->5 eff 175->250->300 +545ms
+2026-12-09 14:25:16,595 Topology: DELD0E6 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5] | EDO1420 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5] | MTT1337 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5]
+2026-12-09 14:25:16,596 DELD0E6 \\.\DISPLAY5 found eff=175% rec=150% range=[-2,5] want rel=5 +7ms
+2026-12-09 14:25:16,894 DELD0E6 kick rel 4->5 eff 175->250->300 +304ms
+2026-12-09 14:25:16,896 EDO1420 \\.\DISPLAY5 found eff=300% rec=150% range=[-2,5] want rel=5 +306ms
+2026-12-09 14:25:18,302 Topology: DELD0E6 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5]
+2026-12-09 14:25:18,329 DELD0E6 \\.\DISPLAY5 found eff=175% rec=150% range=[-2,5] want rel=5 +29ms
+2026-12-09 14:25:18,888 DELD0E6 kick rel 4->5 eff 175->250->300 +587ms
+2026-12-09 14:25:51,049 Started target=300%
+2026-12-09 14:25:51,052 Topology: DELD0E6 virt \\.\DISPLAY5 eff=300% rec=150% range=[-2,5]
+2026-12-09 14:26:59,105 Started target=300%
+2026-12-09 14:26:59,107 Topology: DELD0E6 virt \\.\DISPLAY5 eff=300% rec=150% range=[-2,5]
+2026-12-09 14:29:09,300 Topology: ? virt \\.\DISPLAY5 eff=300% rec=150% range=[-2,5]
+2026-12-09 14:29:10,333 Topology: EDO1420 phys \\.\DISPLAY1 eff=175% rec=175% range=[-3,3] | XMI27A1 phys \\.\DISPLAY2 eff=175% rec=100% range=[0,5]
+2026-12-09 14:29:10,655 Topology: EDO1420 phys \\.\DISPLAY2 eff=175% rec=175% range=[-3,3] | XMI27A1 phys \\.\DISPLAY1 eff=175% rec=100% range=[0,5]
+2026-12-09 14:29:11,233 Topology: EDO1420 phys \\.\DISPLAY2 eff=175% rec=175% range=[-3,3] | ? phys \\.\DISPLAY1 eff=175% rec=100% range=[0,5]
+2026-12-09 14:29:11,420 Topology: EDO1420 phys \\.\DISPLAY2 eff=175% rec=200% range=[-4,3]
+2026-12-09 14:29:11,980 Topology: EDO1420 phys \\.\DISPLAY2 eff=175% rec=175% range=[-3,3] | XMI27A1 phys \\.\DISPLAY1 eff=175% rec=100% range=[0,5]
+2026-12-09 14:32:52,420 Topology: DELD0E6 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5]
+2026-12-09 14:32:52,422 DELD0E6 \\.\DISPLAY5 found eff=175% rec=150% range=[-2,5] want rel=5 +3ms
+2026-12-09 14:32:52,620 DELD0E6 direct rel 5 eff 175->300 +201ms
+2026-12-09 14:32:53,045 DELD0E6 \\.\DISPLAY5 found eff=175% rec=150% range=[-2,5] want rel=5 +627ms
+2026-12-09 14:32:53,221 DELD0E6 direct rel 5 eff 175->300 +803ms
+2026-12-09 14:32:59,435 Topology: DELD0E6 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5] | EDO1420 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5] | MTT1337 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5]
+2026-12-09 14:32:59,435 Clone topology: waiting 2.5s before fixing
+2026-12-09 14:33:01,093 Topology: DELD0E6 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5]
+2026-12-09 14:33:01,097 DELD0E6 \\.\DISPLAY5 found eff=175% rec=150% range=[-2,5] want rel=5 +8ms
+2026-12-09 14:33:01,337 DELD0E6 direct rel 5 eff 175->300 +248ms
+2026-12-09 14:33:11,067 Topology: DELD0E6 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5] | EDO1420 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5] | MTT1337 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5]
+2026-12-09 14:33:11,068 Clone topology: waiting 2.5s before fixing
+2026-12-09 14:33:12,687 Topology: DELD0E6 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5]
+2026-12-09 14:33:12,690 DELD0E6 \\.\DISPLAY5 found eff=175% rec=150% range=[-2,5] want rel=5 +4ms
+2026-12-09 14:33:12,822 DELD0E6 direct rel 5 eff 175->300 +136ms
+2026-12-09 14:33:43,481 Topology: EDO1420 phys \\.\DISPLAY1 eff=175% rec=175% range=[-3,3] | XMI27A1 phys \\.\DISPLAY2 eff=175% rec=100% range=[0,5]
+2026-12-09 14:33:43,948 Topology: EDO1420 phys \\.\DISPLAY2 eff=175% rec=175% range=[-3,3]
+2026-12-09 14:33:44,458 Topology: EDO1420 phys \\.\DISPLAY2 eff=175% rec=200% range=[-4,3]
+2026-12-09 14:33:45,227 Topology: EDO1420 phys \\.\DISPLAY2 eff=175% rec=175% range=[-3,3] | XMI27A1 phys \\.\DISPLAY1 eff=175% rec=100% range=[0,5]
+2026-12-09 14:34:25,714 Topology: EDO1420 phys \\.\DISPLAY2 eff=175% rec=125% range=[-1,2] | XMI27A1 phys \\.\DISPLAY1 eff=175% rec=100% range=[0,5]
+2026-12-09 14:34:31,524 Topology: EDO1420 phys \\.\DISPLAY2 eff=175% rec=150% range=[-2,3] | XMI27A1 phys \\.\DISPLAY1 eff=175% rec=100% range=[0,5]
+2026-12-09 14:34:36,364 Topology: EDO1420 phys \\.\DISPLAY2 eff=175% rec=125% range=[-1,3] | XMI27A1 phys \\.\DISPLAY1 eff=175% rec=100% range=[0,5]
+2026-12-09 14:34:41,037 Started target=300%
+2026-12-09 14:34:41,039 Topology: EDO1420 phys \\.\DISPLAY2 eff=175% rec=125% range=[-1,3] | XMI27A1 phys \\.\DISPLAY1 eff=175% rec=100% range=[0,5]
+2026-12-09 14:39:56,603 Started target=300%
+2026-12-09 14:39:56,605 Topology: EDO1420 phys \\.\DISPLAY2 eff=175% rec=125% range=[-1,3] | XMI27A1 phys \\.\DISPLAY1 eff=175% rec=100% range=[0,5]
+2026-12-09 14:40:34,264 Topology: DELD0E6 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5]
+2026-12-09 14:40:34,267 DELD0E6 \\.\DISPLAY5 found eff=175% rec=150% range=[-2,5] want rel=5 +4ms
+2026-12-09 14:40:34,514 DELD0E6 direct rel 5 eff 175->300 +251ms
+2026-12-09 14:40:34,901 DELD0E6 \\.\DISPLAY5 found eff=175% rec=150% range=[-2,5] want rel=5 +638ms
+2026-12-09 14:40:35,130 DELD0E6 direct rel 5 eff 175->300 +867ms
+2026-12-09 14:40:41,322 Topology: DELD0E6 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5] | EDO1420 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5] | MTT1337 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5]
+2026-12-09 14:40:41,322 Clone topology: waiting 2.5s before fixing
+2026-12-09 14:40:43,007 Topology: DELD0E6 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5]
+2026-12-09 14:40:43,015 DELD0E6 \\.\DISPLAY5 found eff=175% rec=150% range=[-2,5] want rel=5 +10ms
+2026-12-09 14:40:43,300 DELD0E6 direct rel 5 eff 175->300 +295ms
+2026-12-09 14:40:52,997 Topology: DELD0E6 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5] | EDO1420 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5] | MTT1337 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5]
+2026-12-09 14:40:52,998 Clone topology: waiting 2.5s before fixing
+2026-12-09 14:40:54,711 Topology: DELD0E6 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5]
+2026-12-09 14:40:54,715 DELD0E6 \\.\DISPLAY5 found eff=175% rec=150% range=[-2,5] want rel=5 +6ms
+2026-12-09 14:40:54,851 DELD0E6 direct rel 5 eff 175->300 +142ms
+2026-12-09 14:41:03,349 Topology: ? virt \\.\DISPLAY5 eff=300% rec=150% range=[-2,5]
+2026-12-09 14:41:04,339 Topology: EDO1420 phys \\.\DISPLAY1 eff=175% rec=125% range=[-1,3] | XMI27A1 phys \\.\DISPLAY2 eff=175% rec=100% range=[0,5]
+2026-12-09 14:41:04,646 Topology: EDO1420 phys \\.\DISPLAY2 eff=175% rec=125% range=[-1,3] | XMI27A1 phys \\.\DISPLAY1 eff=175% rec=100% range=[0,5]
+2026-12-09 14:41:05,280 Topology: EDO1420 phys \\.\DISPLAY2 eff=175% rec=125% range=[-1,3] | ? phys \\.\DISPLAY1 eff=175% rec=100% range=[0,5]
+2026-12-09 14:41:05,389 Topology: EDO1420 phys \\.\DISPLAY2 eff=175% rec=200% range=[-4,3]
+2026-12-09 14:41:06,022 Topology: EDO1420 phys \\.\DISPLAY2 eff=175% rec=125% range=[-1,3] | XMI27A1 phys \\.\DISPLAY1 eff=175% rec=100% range=[0,5]
+2026-12-09 14:41:23,566 Topology: DELD0E6 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5]
+2026-12-09 14:41:23,568 DELD0E6 \\.\DISPLAY5 found eff=175% rec=150% range=[-2,5] want rel=5 +4ms
+2026-12-09 14:41:23,830 DELD0E6 direct rel 5 eff 175->300 +267ms
+2026-12-09 14:41:24,242 DELD0E6 \\.\DISPLAY5 found eff=175% rec=150% range=[-2,5] want rel=5 +679ms
+2026-12-09 14:41:24,480 DELD0E6 direct rel 5 eff 175->300 +916ms
+2026-12-09 14:41:30,670 Topology: DELD0E6 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5] | EDO1420 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5] | MTT1337 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5]
+2026-12-09 14:41:30,670 Clone topology: waiting 2.5s before fixing
+2026-12-09 14:41:32,323 Topology: DELD0E6 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5]
+2026-12-09 14:41:32,339 DELD0E6 \\.\DISPLAY5 found eff=175% rec=150% range=[-2,5] want rel=5 +17ms
+2026-12-09 14:41:32,562 DELD0E6 direct rel 5 eff 175->300 +240ms
+2026-12-09 14:41:42,279 Topology: DELD0E6 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5] | EDO1420 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5] | MTT1337 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5]
+2026-12-09 14:41:42,279 Clone topology: waiting 2.5s before fixing
+2026-12-09 14:41:43,897 Topology: DELD0E6 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5]
+2026-12-09 14:41:43,900 DELD0E6 \\.\DISPLAY5 found eff=175% rec=150% range=[-2,5] want rel=5 +6ms
+2026-12-09 14:41:44,047 DELD0E6 direct rel 5 eff 175->300 +153ms
+2026-12-09 14:42:12,549 Topology: EDO1420 phys \\.\DISPLAY1 eff=175% rec=125% range=[-1,3] | XMI27A1 phys \\.\DISPLAY2 eff=175% rec=100% range=[0,5]
+2026-12-09 14:42:12,865 Topology: EDO1420 phys \\.\DISPLAY2 eff=175% rec=125% range=[-1,3] | XMI27A1 phys \\.\DISPLAY1 eff=175% rec=100% range=[0,5]
+2026-12-09 14:42:13,481 Topology: EDO1420 phys \\.\DISPLAY2 eff=175% rec=125% range=[-1,3] | ? phys \\.\DISPLAY1 eff=175% rec=100% range=[0,5]
+2026-12-09 14:42:13,617 Topology: EDO1420 phys \\.\DISPLAY2 eff=175% rec=200% range=[-4,3]
+2026-12-09 14:42:14,231 Topology: EDO1420 phys \\.\DISPLAY2 eff=175% rec=125% range=[-1,3] | XMI27A1 phys \\.\DISPLAY1 eff=175% rec=100% range=[0,5]
+2026-12-09 14:43:30,012 Started target=300% OBSERVE ONLY
+2026-12-09 14:43:30,014 Topology: EDO1420 phys \\.\DISPLAY2 eff=175% rec=125% range=[-1,3] | XMI27A1 phys \\.\DISPLAY1 eff=175% rec=100% range=[0,5]
+2026-12-09 14:44:15,456 Topology: DELD0E6 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5]
+2026-12-09 14:44:22,470 Topology: DELD0E6 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5] | EDO1420 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5] | MTT1337 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5]
+2026-12-09 14:44:22,470 Clone topology: waiting 2.5s before fixing
+2026-12-09 14:44:24,038 Topology: DELD0E6 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5]
+2026-12-09 14:44:34,125 Topology: DELD0E6 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5] | EDO1420 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5] | MTT1337 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5]
+2026-12-09 14:44:34,126 Clone topology: waiting 2.5s before fixing
+2026-12-09 14:44:35,939 Topology: DELD0E6 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5]
+2026-12-09 14:45:03,037 Topology: EDO1420 phys \\.\DISPLAY1 eff=175% rec=125% range=[-1,3] | XMI27A1 phys \\.\DISPLAY2 eff=175% rec=100% range=[0,5]
+2026-12-09 14:45:03,324 Topology: EDO1420 phys \\.\DISPLAY2 eff=175% rec=125% range=[-1,3] | XMI27A1 phys \\.\DISPLAY1 eff=175% rec=100% range=[0,5]
+2026-12-09 14:45:03,918 Topology: EDO1420 phys \\.\DISPLAY2 eff=175% rec=125% range=[-1,3] | ? phys \\.\DISPLAY1 eff=175% rec=100% range=[0,5]
+2026-12-09 14:45:04,072 Topology: EDO1420 phys \\.\DISPLAY2 eff=175% rec=200% range=[-4,3]
+2026-12-09 14:45:04,675 Topology: EDO1420 phys \\.\DISPLAY2 eff=175% rec=125% range=[-1,3] | XMI27A1 phys \\.\DISPLAY1 eff=175% rec=100% range=[0,5]
+2026-12-09 14:45:38,118 Started target=300%
+2026-12-09 14:45:38,121 Topology: EDO1420 phys \\.\DISPLAY2 eff=175% rec=125% range=[-1,3] | XMI27A1 phys \\.\DISPLAY1 eff=175% rec=100% range=[0,5]
+2026-12-09 14:49:12,385 Started target=300% OBSERVE ONLY
+2026-12-09 14:49:12,386 Topology: EDO1420 phys \\.\DISPLAY2 eff=175% rec=125% range=[-1,3] | XMI27A1 phys \\.\DISPLAY1 eff=175% rec=100% range=[0,5]
+2026-12-09 14:57:16,333 Topology: DELD0E6 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5]
+2026-12-09 14:57:23,392 Topology: DELD0E6 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5] | EDO1420 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5] | MTT1337 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5]
+2026-12-09 14:57:23,392 Clone topology: waiting 2.5s before fixing
+2026-12-09 14:57:24,974 Topology: DELD0E6 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5]
+2026-12-09 14:57:27,145 Topology: EDO1420 phys \\.\DISPLAY1 eff=175% rec=125% range=[-1,3] | XMI27A1 phys \\.\DISPLAY2 eff=175% rec=100% range=[0,5]
+2026-12-09 14:57:27,689 Topology: EDO1420 phys \\.\DISPLAY2 eff=175% rec=125% range=[-1,3] | XMI27A1 phys \\.\DISPLAY1 eff=175% rec=100% range=[0,5]
+2026-12-09 14:57:35,102 Topology: DELD0E6 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5]
+2026-12-09 14:57:42,183 Topology: DELD0E6 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5] | EDO1420 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5] | MTT1337 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5]
+2026-12-09 14:57:42,183 Clone topology: waiting 2.5s before fixing
+2026-12-09 14:57:43,771 Topology: DELD0E6 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5]
+2026-12-09 14:57:53,840 Topology: DELD0E6 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5] | EDO1420 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5] | MTT1337 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5]
+2026-12-09 14:57:53,840 Clone topology: waiting 2.5s before fixing
+2026-12-09 14:57:55,561 Topology: DELD0E6 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5]
+2026-12-09 14:57:57,549 Topology: DELD0E6 virt \\.\DISPLAY5 eff=175% rec=100% range=[0,1]
+2026-12-09 14:58:02,136 Topology: DELD0E6 virt \\.\DISPLAY5 eff=175% rec=100% range=[0,2]
+2026-12-09 14:58:13,445 Topology: EDO1420 phys \\.\DISPLAY1 eff=175% rec=125% range=[-1,3] | XMI27A1 phys \\.\DISPLAY2 eff=175% rec=100% range=[0,5]
+2026-12-09 14:58:14,015 Topology: EDO1420 phys \\.\DISPLAY2 eff=175% rec=125% range=[-1,3] | XMI27A1 phys \\.\DISPLAY1 eff=175% rec=100% range=[0,5]
+2026-12-09 14:58:14,706 Topology: EDO1420 phys \\.\DISPLAY2 eff=175% rec=125% range=[-1,3] | ? phys \\.\DISPLAY1 eff=175% rec=100% range=[0,5]
+2026-12-09 14:58:14,901 Topology: EDO1420 phys \\.\DISPLAY2 eff=175% rec=200% range=[-4,3]
+2026-12-09 14:58:15,531 Topology: EDO1420 phys \\.\DISPLAY2 eff=175% rec=125% range=[-1,3] | XMI27A1 phys \\.\DISPLAY1 eff=175% rec=100% range=[0,5]
+2026-12-09 15:00:46,288 Topology: EDO1420 phys \\.\DISPLAY2 eff=175% rec=125% range=[-1,3] | ? phys \\.\DISPLAY1 eff=175% rec=100% range=[0,5]
+2026-12-09 15:00:46,374 Topology: EDO1420 phys \\.\DISPLAY2 eff=175% rec=200% range=[-4,3]
+2026-12-09 15:00:47,539 Topology: ? phys \\.\DISPLAY2 eff=175% rec=200% range=[-4,3]
+2026-12-09 15:00:47,989 Topology: MTT1337 virt \\.\DISPLAY15 eff=175% rec=150% range=[-2,5]
+2026-12-09 15:00:48,895 Topology: EDO1420 phys \\.\DISPLAY1 eff=175% rec=200% range=[-4,3]
+2026-12-09 15:01:56,422 Topology: DELD0E6 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5] | EDO1420 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5] | MTT1337 virt \\.\DISPLAY5 eff=175% rec=150% range=[-2,5]
+2026-12-09 15:01:56,423 Clone topology: waiting 2.5s before fixing
+2026-12-09 15:01:58,031 Topology: DELD0E6 virt \\.\DISPLAY5 eff=175% rec=100% range=[0,3]
+2026-12-09 15:02:28,897 Topology: EDO1420 phys \\.\DISPLAY1 eff=175% rec=200% range=[-4,3]
+2026-12-09 15:02:41,584 Topology: DELD0E6 virt \\.\DISPLAY5 eff=175% rec=100% range=[0,3]
+2026-12-09 15:04:01,245 Topology: EDO1420 phys \\.\DISPLAY1 eff=175% rec=200% range=[-4,3]
