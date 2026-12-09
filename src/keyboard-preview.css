@@ -1,0 +1,23 @@
+.keyboard-preview {
+  position: relative; width: 100%; height: 100%; overflow: hidden; color: #20394b;
+  background: radial-gradient(ellipse at 90% 96%, #c3dfdf, transparent 58%), radial-gradient(ellipse at 72% 8%, #c9d9f1, transparent 60%), #edf2f5;
+  font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif;
+}
+.preview-document { position: absolute; inset: clamp(16px,4vw,56px); display: flex; flex-direction: column; align-items: flex-start; }
+.preview-document header { display: flex; align-items: center; gap: 12px; font-size: 16px; font-weight: 600; letter-spacing: -.025em; }
+.preview-mark { display: grid; place-items: center; width: 36px; height: 36px; color: #365c70; border-radius: 50%; border: 1px solid white; background: #fff9; }
+.preview-document label { margin: 0 0 8px; font-size: 14px; color: #436075; }
+.preview-document header { margin-bottom: 12px; }
+@media (max-height: 800px) {
+  .preview-document { top: 16px; }
+  .preview-document label { position: absolute; top: 10px; left: 174px; }
+}
+.preview-document textarea {
+  width: min(660px,100%); height: clamp(82px,22vh,220px); padding: 18px 20px; resize: none;
+  color: #152a37; border: 1px solid #ffffffcd; border-radius: 18px; background: #ffffffae;
+  box-shadow: 0 8px 25px #54768c0d; outline: none; font: 18px/1.65 "Segoe UI", "Microsoft YaHei UI", sans-serif;
+}
+.preview-document textarea::placeholder { color: #586f81; font-size: 15px; }
+.preview-document textarea:focus { border-color: #97bac9; }
+.preview-document output { font-size: 13px; margin-top: 6px; color: #506878; }
+.preview-rail { position: absolute; isolation: isolate; pointer-events: none; }

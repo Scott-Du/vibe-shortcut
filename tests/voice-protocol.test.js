@@ -1,0 +1,90 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const { createRequire } = require('node:module');
+const { execFileSync } = require('node:child_process');
+
+test('native voice protocol starts, shows hands-free UI, stops, and detects rejected requests',
+  { skip: process.platform !== 'win32' }, () => {
+    const filename = path.resolve(__dirname, '../electron/main.js');
+    const localRequire = createRequire(filename);
+    const main = vm.createContext({
+      require: (name) => name === 'electron' ? {} : localRequire(name),
+      process, Buffer, setTimeout, clearTimeout
+    });
+    vm.runInContext(fs.readFileSync(filename, 'utf8').split('const gotSingleInstanceLock =')[0], main);
+    const nativeCode = main.inputSenderScript().split("Add-Type -TypeDefinition @'\n")[1].split("\n'@ -ReferencedAssemblies")[0];
+    // Replace only the RPC delegate. The real C# state/command logic runs, but
+    // no keyboard input, microphone activation or real provider RPC can occur.
+    const probe = `
+public static class VoiceProtocolProbe {
+  public static uint State;
+  public static bool Reject;
+  public static bool RefuseStart;
+  public static System.Collections.Generic.List<string> Calls = new System.Collections.Generic.List<string>();
+  public static uint Message(IntPtr context, uint message, uint param, uint unused) {
+    Calls.Add(message.ToString("x") + ":" + param);
+    if (Reject) return UInt32.MaxValue;
+    if (message == 0x3ee) return State;
+    if (message == 0x3ef && !RefuseStart) State = 1;
+    if (message == 0x3f0) State = 0;
+    return 0;
+  }
+  public static void Run() {
+    var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static;
+    var field = typeof(NativeInput).GetField("doubaoSimpleMessage", flags);
+    field.SetValue(null, Delegate.CreateDelegate(field.FieldType, typeof(VoiceProtocolProbe).GetMethod("Message")));
+    var toggle = typeof(NativeInput).GetMethod("ToggleCurrentDoubaoVoice", flags);
+    toggle.Invoke(null, new object[] { "test" });
+    if (State != 1 || String.Join(",", Calls) != "3ee:0,3ef:0,3ee:0,3f4:1,3ee:0") throw new Exception("Incorrect start protocol");
+    Calls.Clear();
+    toggle.Invoke(null, new object[] { "test" });
+    if (State != 0 || String.Join(",", Calls) != "3ee:0,3f0:0,3ee:0") throw new Exception("Incorrect stop protocol");
+    Reject = true;
+    ExpectFailure(toggle, "did not accept");
+    Reject = false;
+    RefuseStart = true;
+    Calls.Clear();
+    ExpectFailure(toggle, "did not enter recording");
+    if (Calls.Exists(x => x.StartsWith("3f4:"))) throw new Exception("Must not show wave after rejected start");
+  }
+  static void ExpectFailure(System.Reflection.MethodInfo method, string expected) {
+    try { method.Invoke(null, new object[] { "test" }); }
+    catch (System.Reflection.TargetInvocationException e) {
+      if (e.InnerException.Message.Contains(expected)) return;
+      throw;
+    }
+    throw new Exception("Expected protocol failure");
+  }
+}`;
+    const script = `$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+Add-Type -TypeDefinition @'
+${nativeCode}${probe}
+'@ -ReferencedAssemblies System.Windows.Forms,System.Drawing
+[VoiceProtocolProbe]::Run()
+Write-Output 'voice-protocol-ok'
+`;
+    const output = execFileSync('powershell.exe', ['-NoProfile', '-EncodedCommand', Buffer.from(main.inputSenderBootstrap(), 'utf16le').toString('base64')],
+      { input: Buffer.from(script, 'utf8').toString('base64') + '\n', encoding: 'utf8', windowsHide: true, timeout: 20000 });
+    assert.match(output, /voice-protocol-ok/);
+  });
+
+test('native helper replies before stdin closes, without sending any input',
+  { skip: process.platform !== 'win32' }, async () => {
+    const filename = path.resolve(__dirname, '../electron/main.js');
+    const localRequire = createRequire(filename);
+    const main = vm.createContext({
+      require: (name) => name === 'electron' ? {} : localRequire(name),
+      process, Buffer, setTimeout, clearTimeout
+    });
+    vm.runInContext(fs.readFileSync(filename, 'utf8').split('const gotSingleInstanceLock =')[0], main);
+    try {
+      for (let index = 0; index < 2; index++) {
+        const result = await main.sendInputActions([{ type: 'sleep', ms: 1 }]);
+        assert.equal(result.ok, true, result.error);
+      }
+    } finally { main.stopInputSender(); }
+  });

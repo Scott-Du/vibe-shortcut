@@ -1,0 +1,139 @@
+--- start 13:33:36
+13:33:36.581  EDO1420 2400x1600@0,0 175% | XMI27A1 2560x1440@2400,12 175%  uu=quiet super_open=0
+13:34:21.741  EDO1420 2400x1600@0,0 175% | XMI27A1 2560x1440@2400,12 175%  uu=stream super_open=0
+13:34:58.255  EDO1420 2400x1600@0,0 175% | XMI27A1 2560x1440@2400,12 175%  uu=unknown super_open=0
+13:36:22.432  EDO1420 2400x1600@0,0 175% | XMI27A1 2560x1440@2400,12 175%  uu=quiet super_open=0
+--- start 13:37:58
+13:37:58.682  EDO1420 2400x1600@0,0 175% | XMI27A1 2560x1440@2400,12 175%  uu=quiet super_open=0
+13:38:37.931  EDO1420 2400x1600@0,0 175% | XMI27A1 2560x1440@2400,12 175%  uu=stream super_open=0
+13:38:47.851  DELD0E6 2504x2312@0,0 175%  uu=stream super_open=0
+13:38:48.852  DELD0E6 2504x2312@0,0 175%  uu=stream super_open=1
+13:38:54.742  DELD0E6 2504x2312@0,0 175% | EDO1420 2504x2312@0,0 175% | MTT1337 2504x2312@0,0 175%  uu=stream super_open=1
+13:38:56.335  DELD0E6 2504x2312@0,0 175%  uu=stream super_open=1
+13:39:06.442  DELD0E6 2504x2312@0,0 175% | EDO1420 2504x2312@0,0 175% | MTT1337 2504x2312@0,0 175%  uu=stream super_open=1
+13:39:07.965  DELD0E6 2504x2312@0,0 175%  uu=stream super_open=1
+13:39:28.113  DELD0E6 2504x2312@0,0 250%  uu=stream super_open=1
+13:39:31.420  DELD0E6 2504x2312@0,0 300%  uu=stream super_open=1
+13:39:46.703   2504x2312@0,0 300%  uu=stream super_open=1
+13:39:47.592  EDO1420 2400x1600@0,0 175% | XMI27A1 2560x1440@2400,12 175%  uu=stream super_open=1
+13:39:48.764  EDO1420 2400x1600@0,0 175% |  2560x1440@2400,12 175%  uu=stream super_open=1
+13:39:49.102  EDO1420 2880x1920@0,0 175%  uu=unknown super_open=1
+13:39:49.447  EDO1420 2400x1600@0,0 175% | XMI27A1 2560x1440@2400,12 175%  uu=unknown super_open=1
+13:40:38.731  EDO1420 2400x1600@0,0 175% | XMI27A1 2560x1440@2400,12 175%  uu=quiet super_open=1
+13:44:57.847   2400x1600@0,0 175% | XMI27A1 2560x1440@2400,12 175%  uu=quiet super_open=1
+13:44:58.168  MTT1337 2504x2312@0,0 175% | XMI27A1 2560x1440@-2560,0 175%  uu=quiet super_open=1
+13:44:58.494  MTT1337 2504x2312@0,0 175% |  2560x1440@-2560,0 175%  uu=quiet super_open=1
+13:44:58.862  MTT1337 2504x2312@0,0 175%  uu=quiet super_open=1
+13:45:02.684  MTT1337 2504x2312@0,0 175%  uu=unknown super_open=1
+13:45:03.029  DELD0E6 2504x2312@0,0 175%  uu=quiet super_open=1
+13:45:03.357  DELD0E6 2504x2312@0,0 175%  uu=stream super_open=1
+13:45:18.261  MTT1337 2504x2312@0,0 175%  uu=stream super_open=1
+13:45:18.584  MTT1337 2504x2312@0,0 175%  uu=stream super_open=0
+13:45:25.310  MTT1337 2504x2312@0,0 250%  uu=stream super_open=0
+13:45:27.611  MTT1337 2504x2312@0,0 300%  uu=stream super_open=0
+13:45:34.922  MTT1337 2504x2312@0,0 300%  uu=unknown super_open=0
+13:45:36.205  MTT1337 2504x2312@0,0 300%  uu=stream super_open=0
+13:45:44.796  MTT1337 2504x2312@0,0 250%  uu=stream super_open=0
+13:45:47.071  MTT1337 2504x2312@0,0 300%  uu=stream super_open=0
+13:45:51.865  MTT1337 2504x2312@0,0 300%  uu=unknown super_open=0
+13:45:53.752  MTT1337 2504x2312@0,0 300%  uu=stream super_open=0
+13:46:02.281  MTT1337 2504x2312@0,0 300%  uu=unknown super_open=0
+13:46:03.536  MTT1337 2504x2312@0,0 300%  uu=stream super_open=0
+13:46:10.982  DELD0E6 2504x2312@0,0 175%  uu=stream super_open=0
+13:46:11.628  DELD0E6 2504x2312@0,0 175%  uu=stream super_open=1
+13:46:16.280  MTT1337 2504x2312@0,0 175%  uu=stream super_open=1
+13:46:16.610  MTT1337 2504x2312@0,0 175%  uu=stream super_open=0
+13:46:29.868  MTT1337 2504x2312@0,0 250%  uu=stream super_open=0
+13:46:32.136  MTT1337 2504x2312@0,0 300%  uu=stream super_open=0
+13:46:35.971  MTT1337 2504x2312@0,0 300%  uu=unknown super_open=0
+13:46:36.923  MTT1337 2504x2312@0,0 300%  uu=stream super_open=0
+13:46:40.404  MTT1337 2504x2312@0,0 300%  uu=unknown super_open=0
+13:46:41.039  MTT1337 2504x2312@0,0 300%  uu=stream super_open=0
+13:46:50.901  MTT1337 2504x2312@0,0 300%  uu=unknown super_open=0
+13:46:54.366  MTT1337 2504x2312@0,0 300%  uu=stream super_open=0
+13:46:59.724  MTT1337 2504x2312@0,0 250%  uu=stream super_open=0
+13:47:01.994  MTT1337 2504x2312@0,0 300%  uu=stream super_open=0
+13:47:08.750  MTT1337 2504x2312@0,0 300%  uu=unknown super_open=0
+13:47:09.389  MTT1337 2504x2312@0,0 300%  uu=stream super_open=0
+13:47:16.467  MTT1337 2504x2312@0,0 175%  uu=stream super_open=0
+13:47:16.810  DELD0E6 2504x2312@0,0 175%  uu=stream super_open=0
+13:47:17.864  DELD0E6 2504x2312@0,0 175%  uu=stream super_open=1
+13:47:22.151  DELD0E6 2504x2312@0,0 250%  uu=stream super_open=1
+13:47:24.271  DELD0E6 2504x2312@0,0 300%  uu=stream super_open=1
+13:47:27.565  DELD0E6 2504x2312@0,0 300%  uu=unknown super_open=1
+13:47:28.200  MTT1337 2504x2312@0,0 175%  uu=unknown super_open=1
+13:47:28.964  MTT1337 2504x2312@0,0 175%  uu=stream super_open=1
+13:47:29.987  DELD0E6 2504x2312@0,0 175%  uu=stream super_open=1
+13:47:38.047  MTT1337 2504x2312@0,0 175%  uu=stream super_open=1
+13:47:38.374  MTT1337 2504x2312@0,0 175%  uu=stream super_open=0
+13:47:42.946  MTT1337 2504x2312@0,0 250%  uu=stream super_open=0
+13:47:45.449  MTT1337 2504x2312@0,0 300%  uu=stream super_open=0
+13:47:49.034  MTT1337 2504x2312@0,0 300%  uu=unknown super_open=0
+13:47:51.410  MTT1337 2504x2312@0,0 300%  uu=stream super_open=0
+13:48:02.692  MTT1337 2504x2312@0,0 250%  uu=stream super_open=0
+13:48:04.642  MTT1337 2504x2312@0,0 300%  uu=stream super_open=0
+13:48:07.905  MTT1337 2504x2312@0,0 300%  uu=unknown super_open=0
+13:48:09.197  MTT1337 2504x2312@0,0 300%  uu=stream super_open=0
+13:48:17.221  MTT1337 2504x2312@0,0 300%  uu=unknown super_open=0
+13:48:20.172  MTT1337 2504x2312@0,0 175% |  2560x1440@-2560,0 175%  uu=unknown super_open=0
+13:48:20.509  MTT1337 2504x2312@0,0 175% | XMI27A1 2560x1440@-2560,0 175%  uu=unknown super_open=0
+13:48:21.266  EDO1420 2400x1600@0,0 175% | XMI27A1 2560x1440@2400,12 175%  uu=unknown super_open=0
+13:50:09.429  EDO1420 2400x1600@0,0 175% | XMI27A1 2560x1440@2400,12 175%  uu=quiet super_open=0
+13:57:07.666  EDO1420 2400x1600@0,0 175% | XMI27A1 2560x1440@2400,12 175%  uu=unknown super_open=0
+13:58:29.549  EDO1420 2400x1600@0,0 175% | XMI27A1 2560x1440@2400,12 175%  uu=quiet super_open=0
+14:15:06.274  EDO1420 2400x1600@0,0 175% | XMI27A1 2560x1440@2400,12 175%  uu=stream super_open=0
+14:18:28.024  EDO1420 2400x1600@0,0 175% | XMI27A1 2560x1440@2400,12 175%  uu=unknown super_open=0
+14:18:28.352  EDO1420 2400x1600@0,0 175% | XMI27A1 2560x1440@2400,12 175%  uu=quiet super_open=0
+--- start 14:20:39
+14:20:39.950  EDO1420 2400x1600@0,0 175% | XMI27A1 2560x1440@2400,12 175%  uu=quiet super_open=0
+14:22:23.314  EDO1420 2400x1600@0,0 175% | XMI27A1 2560x1440@2400,12 175%  uu=stream super_open=0
+14:23:15.993  DELD0E6 2504x2312@0,0 175%  uu=stream super_open=0
+14:23:16.353  DELD0E6 2504x2312@0,0 300%  uu=stream super_open=0
+14:23:17.077  DELD0E6 2504x2312@0,0 300%  uu=stream super_open=1
+14:23:22.942  DELD0E6 2504x2312@0,0 175% | EDO1420 2504x2312@0,0 175% | MTT1337 2504x2312@0,0 175%  uu=stream super_open=1
+14:23:23.306  DELD0E6 2504x2312@0,0 300% | EDO1420 2504x2312@0,0 300% | MTT1337 2504x2312@0,0 300%  uu=stream super_open=1
+14:23:24.691  DELD0E6 2504x2312@0,0 175%  uu=stream super_open=1
+14:23:25.107  DELD0E6 2504x2312@0,0 300%  uu=stream super_open=1
+14:23:34.572  DELD0E6 2504x2312@0,0 175% | EDO1420 2504x2312@0,0 175% | MTT1337 2504x2312@0,0 175%  uu=stream super_open=1
+14:23:34.919  DELD0E6 2504x2312@0,0 300% | EDO1420 2504x2312@0,0 300% | MTT1337 2504x2312@0,0 300%  uu=stream super_open=1
+14:23:36.192  DELD0E6 2504x2312@0,0 175%  uu=stream super_open=1
+14:24:50.635  EDO1420 2400x1600@0,0 175% | XMI27A1 2560x1440@2400,12 175%  uu=quiet super_open=1
+14:24:51.071  EDO1420 2400x1600@0,0 175%  uu=quiet super_open=1
+14:24:51.411  EDO1420 2400x1600@0,0 175%  uu=unknown super_open=1
+14:24:51.761  EDO1420 2880x1920@0,0 175%  uu=unknown super_open=1
+14:24:52.110  EDO1420 2880x1920@0,0 175%  uu=stream super_open=1
+14:24:52.447  EDO1420 2400x1600@0,0 175% | XMI27A1 2560x1440@2400,12 175%  uu=stream super_open=1
+14:24:58.018  DELD0E6 2504x2312@0,0 175%  uu=stream super_open=1
+14:24:58.360  DELD0E6 2504x2312@0,0 300%  uu=stream super_open=1
+14:24:59.177  DELD0E6 2504x2312@0,0 250%  uu=stream super_open=1
+14:24:59.534  DELD0E6 2504x2312@0,0 300%  uu=stream super_open=1
+14:25:04.972  DELD0E6 2504x2312@0,0 175% | EDO1420 2504x2312@0,0 175% | MTT1337 2504x2312@0,0 175%  uu=stream super_open=1
+14:25:05.372  DELD0E6 2504x2312@0,0 300% | EDO1420 2504x2312@0,0 300% | MTT1337 2504x2312@0,0 300%  uu=stream super_open=1
+14:25:06.723  DELD0E6 2504x2312@0,0 175%  uu=stream super_open=1
+14:25:07.060  DELD0E6 2504x2312@0,0 250%  uu=stream super_open=1
+14:25:07.495  DELD0E6 2504x2312@0,0 300%  uu=stream super_open=1
+14:25:16.630  DELD0E6 2504x2312@0,0 175% | EDO1420 2504x2312@0,0 175% | MTT1337 2504x2312@0,0 175%  uu=stream super_open=1
+14:25:16.958  DELD0E6 2504x2312@0,0 300% | EDO1420 2504x2312@0,0 300% | MTT1337 2504x2312@0,0 300%  uu=stream super_open=1
+14:25:18.344  DELD0E6 2504x2312@0,0 175%  uu=stream super_open=1
+14:25:18.713  DELD0E6 2504x2312@0,0 300%  uu=stream super_open=1
+14:29:10.351  EDO1420 2400x1600@0,0 175% | XMI27A1 2560x1440@2400,12 175%  uu=unknown super_open=1
+14:29:11.366  EDO1420 2400x1600@0,0 175% |  2560x1440@2400,12 175%  uu=unknown super_open=1
+14:29:11.694  EDO1420 2880x1920@0,0 175%  uu=unknown super_open=1
+14:29:12.053  EDO1420 2400x1600@0,0 175% | XMI27A1 2560x1440@2400,12 175%  uu=unknown super_open=1
+14:30:09.916  EDO1420 2400x1600@0,0 175% | XMI27A1 2560x1440@2400,12 175%  uu=quiet super_open=1
+14:32:50.513  EDO1420 2400x1600@0,0 175% | XMI27A1 2560x1440@2400,12 175%  uu=unknown super_open=1
+14:32:52.440  EDO1420 2400x1600@0,0 175% | XMI27A1 2560x1440@2400,12 175%  uu=stream super_open=1
+14:32:52.773  DELD0E6 2504x2312@0,0 300%  uu=stream super_open=1
+14:32:59.481  DELD0E6 2504x2312@0,0 175% | EDO1420 2504x2312@0,0 175% | MTT1337 2504x2312@0,0 175%  uu=stream super_open=1
+14:33:01.114  DELD0E6 2504x2312@0,0 175%  uu=stream super_open=1
+14:33:11.089  DELD0E6 2504x2312@0,0 175% | EDO1420 2504x2312@0,0 175% | MTT1337 2504x2312@0,0 175%  uu=stream super_open=1
+14:33:12.720  DELD0E6 2504x2312@0,0 175%  uu=stream super_open=1
+14:33:41.629  DELD0E6 2504x2312@0,0 175%  uu=unknown super_open=1
+14:33:43.508  EDO1420 2400x1600@0,0 175% | XMI27A1 2560x1440@2400,12 175%  uu=unknown super_open=1
+14:33:43.970  EDO1420 2400x1600@0,0 175%  uu=unknown super_open=1
+14:33:44.626  EDO1420 2880x1920@0,0 175%  uu=unknown super_open=1
+14:33:45.316  EDO1420 2400x1600@0,0 175% | XMI27A1 2560x1440@2400,12 175%  uu=unknown super_open=1
+14:34:25.852  EDO1420 2048x1152@0,0 175% | XMI27A1 2560x1440@2048,12 175%  uu=unknown super_open=1
+14:34:31.770  EDO1420 1920x1440@0,0 175% | XMI27A1 2560x1440@1920,12 175%  uu=unknown super_open=1
+14:34:36.387  EDO1420 1920x1280@0,0 175% | XMI27A1 2560x1440@1920,12 175%  uu=unknown super_open=1
+14:34:55.347  EDO1420 1920x1280@0,0 175% | XMI27A1 2560x1440@1920,12 175%  uu=quiet super_open=1

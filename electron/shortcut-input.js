@@ -11,11 +11,10 @@ function shortcutNeedsNativeSender(shortcut) {
 }
 
 function isDoubaoVoiceShortcut(shortcut, context = {}) {
-  // Voice activation belongs to the selected provider, not its default hotkey.
-  // Custom shortcuts (e.g. Ctrl+U) need the same Doubao RPC path as Ctrl+Win.
-  return context?.kind === 'voice'
-    && /(?:豆包|doubao)/i.test(String(context.label || ''))
-    && splitShortcut(shortcut).length > 0;
+  // Doubao's voice hook ignores LLKHF_INJECTED, including Ctrl+letter chords.
+  // Its voice button needs the provider adapter; ordinary buttons keep sending keys.
+  if (context?.kind !== 'voice' || !/(?:豆包|doubao)/i.test(String(context.label || ''))) return false;
+  return splitShortcut(shortcut).length > 0;
 }
 
 function shortcutToNativeEvents(shortcut) {
@@ -89,7 +88,20 @@ function keyToVirtualKey(key) {
     end: 0x23,
     pageup: 0x21,
     pagedown: 0x22,
-    insert: 0x2d
+    insert: 0x2d,
+    add: 0x6b,
+    subtract: 0x6d,
+    backquote: 0xc0,
+    minus: 0xbd,
+    equal: 0xbb,
+    bracketleft: 0xdb,
+    bracketright: 0xdd,
+    backslash: 0xdc,
+    semicolon: 0xba,
+    quote: 0xde,
+    comma: 0xbc,
+    period: 0xbe,
+    slash: 0xbf
   };
 
   if (special[normalized]) return special[normalized];

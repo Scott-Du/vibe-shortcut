@@ -41,12 +41,13 @@ test('native sender is selected for Win and modifier-only shortcuts', () => {
   assert.equal(shortcutNeedsNativeSender('Ctrl+I'), false);
 });
 
-test('Doubao voice keeps its RPC route after changing the shortcut', () => {
+test('Doubao voice uses the adapter for modifier and custom chords', () => {
   assert.equal(isDoubaoVoiceShortcut('Ctrl+Win', { kind: 'voice', label: '豆包' }), true);
   assert.equal(isDoubaoVoiceShortcut('Control+Meta', { kind: 'voice', label: 'Doubao Input' }), true);
   assert.equal(isDoubaoVoiceShortcut('Ctrl+Win', { kind: 'voice', label: '闪电说' }), false);
   assert.equal(isDoubaoVoiceShortcut('Ctrl+Win', { kind: 'button', label: '豆包' }), false);
   assert.equal(isDoubaoVoiceShortcut('Ctrl+U', { kind: 'voice', label: '豆包' }), true);
+  assert.equal(isDoubaoVoiceShortcut('Ctrl+I', { kind: 'voice', label: '豆包' }), true);
   assert.equal(isDoubaoVoiceShortcut('Ctrl+Win+Shift', { kind: 'voice', label: '豆包' }), true);
   assert.equal(isDoubaoVoiceShortcut('Ctrl+U', { kind: 'voice', label: '微信输入法' }), false);
   assert.equal(isDoubaoVoiceShortcut('Ctrl+U', { kind: 'button', label: '豆包' }), false);

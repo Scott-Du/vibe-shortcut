@@ -34,6 +34,29 @@ test('orientation profile rejects a missing display size', () => {
   assert.equal(createOrientationDisplayProfile({ orientation: 'portrait' }, { width: 0, height: 0 }), null);
 });
 
+test('an explicit resolution takes precedence over the current pixels in either orientation', () => {
+  for (const orientation of ['landscape', 'portrait', 'portrait-flipped', 'landscape-flipped']) {
+    const preset = { width: 1200, height: 1920, orientation };
+    const target = createOrientationDisplayProfile(preset, { width: 2504, height: 2312 });
+    assert.deepEqual(target, { width: 1920, height: 1200, orientation });
+  }
+});
+
+test('rejects malformed explicit dimensions without applying the current pixels instead', () => {
+  const current = { width: 1920, height: 1080 };
+  for (const size of [{width: 1280}, {width: -1, height: 720}, {width: 8.5, height: 4}]) {
+    assert.equal(createOrientationDisplayProfile({ ...size, orientation: 'landscape' }, current), null);
+  }
+});
+
+test('resolution-only changes preserve all four current orientations', () => {
+  const size = { width: 1920, height: 1080 };
+  for (const [code, orientation] of ['landscape', 'portrait', 'landscape-flipped', 'portrait-flipped'].entries()) {
+    assert.deepEqual(createOrientationDisplayProfile({ ...size, orientation: 'current' }, { orientation: code }),
+      { ...size, orientation });
+  }
+});
+
 test('a delayed stale callback cannot overwrite the latest display intent', async () => {
   const intents = createLatestIntentQueue();
   const first = intents.begin();

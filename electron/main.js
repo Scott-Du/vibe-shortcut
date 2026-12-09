@@ -4,14 +4,14 @@ const fs = require('fs');
 const path = require('path');
 const {
   GAMEVIEWER_ADAPTER_NAME,
-  applyVirtualDisplayProfile,
+  applyDisplayProfile,
+  displayOrientations,
   createOrientationDisplayProfile,
   createLatestIntentQueue,
-  getVirtualDisplayConfiguredScale,
-  getVirtualDisplayEffectiveScale,
+  getCurrentScreenModes,
+  getCurrentScreenStatus,
   getVirtualDisplayStatus,
-  readGameViewerConfiguredScale,
-  reapplyVirtualDisplayScale
+  normalizeResolution
 } = require('./virtual-display');
 const { GameViewerSessionWatcher } = require('./gameviewer-session');
 const {
@@ -37,23 +37,17 @@ const DEFAULT_PUNCTUATION_TOOLS = {
     shortcut: 'Ctrl+Q'
   }
 };
-const DEFAULT_DISPLAY_PRESETS = [
-  { id: 'preset-1', label: '设置一', orientation: 'portrait', target: 'gameviewer-virtual' },
-  { id: 'preset-2', label: '设置二', orientation: 'landscape', target: 'gameviewer-virtual' }
-];
+const { presets: DEFAULT_DISPLAY_PRESETS, initialId: INITIAL_DISPLAY_PRESET_ID, standardScales } = require('./display-presets.json');
 const DEFAULT_VIRTUAL_DISPLAY = {
   adapterName: GAMEVIEWER_ADAPTER_NAME,
   lastOrientation: 'portrait',
-  lastPresetId: 'preset-1'
+  lastPresetId: INITIAL_DISPLAY_PRESET_ID
 };
 const DEFAULT_REMOTE_AUTOMATION = {
-  refreshVirtualDisplayScale: true,
   resetFloatingWindow: true
 };
-const UU_SCALE_SETTLE_DELAY_MS = 4000;
-const UU_SCALE_VERIFY_DELAY_MS = 1800;
 const DEFAULT_CONFIG = {
-  schemaVersion: 11,
+  schemaVersion: 15,
   buttons: [
     {
       id: 'punctuation',
@@ -123,11 +117,15 @@ const DEFAULT_CONFIG = {
 };
 
 let floatingWindow;
+let floatingPlacement;
+let floatingRailDragged = false;
+let floatingSurfaceLayout;
+let cornerRail;
+let railSize;
 let settingsWindow;
 let tray;
 let config;
 let repeatProcess;
-let sideActionsOpen = false;
 let inputSenderProcess;
 let inputSenderBuffer = '';
 let inputSenderRequestId = 0;
@@ -147,22 +145,6 @@ const inputSenderPending = new Map();
 
 function configPath() {
   return path.join(app.getPath('userData'), 'config.json');
-}
-
-function displayAutomationLogPath() {
-  return path.join(app.getPath('userData'), 'display-automation.log');
-}
-
-function logDisplayAutomation(event, details = {}) {
-  try {
-    fs.appendFileSync(
-      displayAutomationLogPath(),
-      `${new Date().toISOString()} ${event} ${JSON.stringify(details)}\n`,
-      'utf8'
-    );
-  } catch {
-    // Diagnostics must never interrupt display recovery.
-  }
 }
 
 function mergeConfig(value) {
@@ -197,8 +179,26 @@ function mergeConfig(value) {
   next.buttons = ensureRequiredButtons(next.buttons);
   next.punctuationItems = mergePunctuationItems(rawValue.punctuationItems);
   next.punctuationTools = mergePunctuationTools(rawValue.punctuationTools);
-  next.displayPresets = mergeDisplayPresets(rawValue.displayPresets, rawSchemaVersion);
-  next.virtualDisplay = mergeVirtualDisplay(rawValue.virtualDisplay, next.displayPresets);
+  let displayPresets = rawValue.displayPresets;
+  let displayHistory = rawValue.virtualDisplay;
+  if (rawSchemaVersion < 13 && Array.isArray(displayPresets)) {
+    const migrated = migrateFoldPresets(displayPresets, displayHistory?.lastPresetId);
+    displayPresets = migrated.presets;
+    displayHistory = { ...displayHistory, lastPresetId: migrated.lastPresetId };
+  }
+  next.displayPresets = mergeDisplayPresets(displayPresets);
+  if (rawSchemaVersion < 14) {
+    const cover = next.displayPresets.find(preset => preset.id === 'fold-cover-portrait');
+    if (cover) cover.compactScale = true;
+  }
+  if (rawSchemaVersion < 15) {
+    const cover = next.displayPresets.find(p => p.id === 'fold-cover-portrait');
+    if (cover?.compactScale && cover.width === 2528 && cover.height === 1120 && cover.orientation === 'portrait') {
+      delete cover.compactScale;
+      cover.scalePercent = 175;
+    }
+  }
+  next.virtualDisplay = mergeVirtualDisplay(displayHistory, next.displayPresets);
   next.remoteAutomation = mergeRemoteAutomation(rawValue.remoteAutomation);
   next.voiceModes = mergeVoiceModes(rawValue.voiceModes, legacyVoiceButton, rawSchemaVersion);
   next.voiceModes = reconcileVoiceButtonShortcut(next.voiceModes, legacyVoiceButton, rawSchemaVersion);
@@ -261,55 +261,75 @@ function mergePunctuationTools(value) {
   };
 }
 
-function mergeDisplayPresets(value, schemaVersion = DEFAULT_CONFIG.schemaVersion) {
-  const source = Array.isArray(value) && value.length ? value : DEFAULT_DISPLAY_PRESETS;
-  const presets = source
-    .map((preset, index) => normalizeDisplayPreset(preset, index, schemaVersion))
-    .filter(Boolean);
-  return presets.length ? presets : DEFAULT_DISPLAY_PRESETS.map((preset, index) => normalizeDisplayPreset(preset, index));
+function migrateFoldPresets(previous, lastPresetId) {
+  const custom = [];
+  for (const preset of previous) {
+    if (!preset) continue;
+    const stock = DEFAULT_DISPLAY_PRESETS.find(item => item.id === preset.id);
+    const oldOrientation = { 'preset-1': 'portrait', 'preset-2': 'landscape' }[preset.id];
+    const oldName = /^(设置([一二12])?)?$/.test(preset.label ?? '');
+    const innerSize = preset.width == null && preset.height == null ||
+      (Number(preset.width) === 2504 && Number(preset.height) === 2312);
+    if (oldOrientation && oldName && innerSize && (!preset.orientation || preset.orientation === oldOrientation)) {
+      if (lastPresetId === preset.id) lastPresetId = 'fold-inner-' + oldOrientation;
+    } else if (!stock) {
+      custom.push(preset);
+    }
+  }
+  const stockPresets = DEFAULT_DISPLAY_PRESETS.map(item => previous.find(preset => preset?.id === item.id) || item);
+  return { presets: [...stockPresets, ...custom], lastPresetId };
 }
 
-function normalizeDisplayPreset(value, index = 0, schemaVersion = DEFAULT_CONFIG.schemaVersion) {
+function mergeDisplayPresets(value) {
+  const source = Array.isArray(value) && value.length ? value : DEFAULT_DISPLAY_PRESETS;
+  return source.map((preset, index) => normalizeDisplayPreset(preset, index));
+}
+
+function scaleSettings(mode) {
+  if (standardScales.includes(mode.scalePercent)) return { scalePercent: mode.scalePercent };
+  return mode.compactScale === true ? { compactScale: true } : {};
+}
+
+function normalizeDisplayPreset(value, index = 0) {
   const preset = value && typeof value === 'object' ? value : {};
-  const fallback = DEFAULT_DISPLAY_PRESETS[index] || DEFAULT_DISPLAY_PRESETS[0];
   const id = preset.id ? String(preset.id) : `preset-${index + 1}`;
-  const migrateBuiltInPreset = schemaVersion < 6 && ['preset-1', 'preset-2'].includes(id);
-  const orientation = migrateBuiltInPreset
-    ? fallback.orientation
-    : (['landscape', 'portrait', 'landscape-flipped', 'portrait-flipped'].includes(preset.orientation)
-        ? preset.orientation
-        : fallback.orientation);
+  const orientation = preset.orientation === 'current' || displayOrientations.includes(preset.orientation)
+    ? preset.orientation : 'current';
 
   return {
     id,
     label: preset.label ? String(preset.label) : `设置${index + 1}`,
     orientation,
-    target: 'gameviewer-virtual'
+    ...scaleSettings(preset),
+    ...normalizeResolution(preset.width, preset.height)
   };
 }
 
 function mergeVirtualDisplay(value, displayPresets) {
   const source = value && typeof value === 'object' ? value : {};
-  const orientations = ['landscape', 'portrait', 'landscape-flipped', 'portrait-flipped'];
-  const lastOrientation = orientations.includes(source.lastOrientation)
+  const lastOrientation = displayOrientations.includes(source.lastOrientation)
     ? source.lastOrientation
     : DEFAULT_VIRTUAL_DISPLAY.lastOrientation;
-  const requestedPresetId = source.lastPresetId ? String(source.lastPresetId) : '';
-  const matchingPreset = displayPresets.find((preset) => preset.id === requestedPresetId)
-    || displayPresets.find((preset) => preset.orientation === lastOrientation)
-    || displayPresets[0];
-
+  const lastPreset = displayPresets.find(preset => preset.id === source.lastPresetId);
+  const manual = source.lastManualMode;
+  const lastManualMode = !lastPreset && manual && (manual.orientation === 'current' || displayOrientations.includes(manual.orientation))
+    ? { ...normalizeResolution(manual.width, manual.height), orientation: manual.orientation,
+        ...scaleSettings(manual) } : null;
+  const fallbackPreset = displayPresets.find(preset => preset.id === INITIAL_DISPLAY_PRESET_ID) || displayPresets[0];
   return {
     adapterName: GAMEVIEWER_ADAPTER_NAME,
-    lastOrientation: matchingPreset?.orientation || lastOrientation,
-    lastPresetId: matchingPreset?.id || DEFAULT_VIRTUAL_DISPLAY.lastPresetId
+    lastOrientation,
+    lastPresetId: lastPreset?.id || (lastManualMode ? '' : fallbackPreset.id),
+    lastManualMode,
+    scaleBeforeCompact: Object.fromEntries(Object.entries(source.scaleBeforeCompact || {}).filter(
+      ([key, scale]) => key && Number.isInteger(scale) && scale >= 100 && scale <= 500
+    ))
   };
 }
 
 function mergeRemoteAutomation(value) {
   const source = value && typeof value === 'object' ? value : {};
   return {
-    refreshVirtualDisplayScale: source.refreshVirtualDisplayScale !== false,
     resetFloatingWindow: source.resetFloatingWindow !== false
   };
 }
@@ -367,7 +387,7 @@ function mergeVoiceModes(value, legacyVoiceButton, schemaVersion) {
 }
 
 function reconcileVoiceButtonShortcut(voiceModes, legacyVoiceButton, schemaVersion) {
-  if (schemaVersion >= DEFAULT_CONFIG.schemaVersion) return voiceModes;
+  if (schemaVersion >= 11) return voiceModes;
 
   const legacyShortcut = String(legacyVoiceButton?.shortcut || '').trim();
   if (!legacyShortcut) return voiceModes;
@@ -412,6 +432,7 @@ function loadConfig() {
 }
 
 function saveConfig(nextConfig, options = {}) {
+  const previousCorner = config?.window.corner;
   const previousLayoutSignature = config ? floatingLayoutSignature(config) : null;
   const previousDisplaySignature = config ? virtualDisplayConfigSignature(config) : null;
   config = mergeConfig(nextConfig);
@@ -422,22 +443,21 @@ function saveConfig(nextConfig, options = {}) {
     && previousDisplaySignature !== nextDisplaySignature
     && !options.preserveVirtualDisplayIntent
   ) {
-    beginVirtualDisplayIntent();
+    virtualDisplayIntent.begin();
   }
   fs.mkdirSync(path.dirname(configPath()), { recursive: true });
   fs.writeFileSync(configPath(), JSON.stringify(config, null, 2), 'utf8');
   if (!options.preserveFloatingBounds && previousLayoutSignature !== nextLayoutSignature) {
-    resizeFloatingWindow();
-  } else {
-    updateFloatingWindowShape();
+    resizeFloatingWindow(previousCorner === config.window.corner);
   }
   broadcastConfig();
   return config;
 }
 
 function floatingLayoutSignature(targetConfig) {
+  const { corner, buttonSize, gap } = targetConfig.window;
   return JSON.stringify({
-    window: targetConfig.window,
+    corner, buttonSize, gap,
     buttonCount: Array.isArray(targetConfig.buttons) ? targetConfig.buttons.length : 0
   });
 }
@@ -453,41 +473,24 @@ function clamp(value, min, max) {
   return Math.min(Math.max(value, min), max);
 }
 
-function delay(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+function screenForRail(bounds, rail) {
+  return screen.getDisplayMatching({
+    x: bounds.x + rail.x, y: bounds.y + rail.y, width: rail.width, height: rail.height
+  });
 }
 
-function floatingSize(open = true) {
-  const padding = 12;
-  const edgePadding = 8;
-  const buttonSize = config.window.buttonSize;
-  const gap = config.window.gap;
-  const buttonCount = Math.max(config.buttons.length, 1);
-  const stackHeight = buttonCount * buttonSize + (buttonCount - 1) * gap;
-  const shellWidth = buttonSize + padding * 2;
-  const shellHeight = padding * 2 + stackHeight;
-  const sideButtonSize = Math.round(buttonSize * 0.78);
-  const sideExtraWidth = open ? sideButtonSize * 2 + gap * 3 : 0;
-
-  return {
-    width: Math.round(shellWidth + edgePadding * 2 + sideExtraWidth),
-    height: Math.round(shellHeight + edgePadding * 2)
-  };
+function currentScreenPoint() {
+  const display = floatingPlacement && floatingWindow && !floatingWindow.isDestroyed()
+    ? screenForRail(floatingWindow.getBounds(), floatingPlacement.rail)
+    : screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+  if (display.nativeOrigin) return { x: display.nativeOrigin.x + 1, y: display.nativeOrigin.y + 1 };
+  const { x, y, width, height } = display.bounds;
+  return screen.dipToScreenPoint({ x: x + Math.floor(width / 2), y: y + Math.floor(height / 2) });
 }
 
-function floatingBounds() {
-  const display = floatingTargetDisplay();
-  const workArea = display.workArea;
-  const margin = 18;
-  const size = floatingSize(true);
-  const x = config.window.corner.includes('right')
-    ? workArea.x + workArea.width - size.width - margin
-    : workArea.x + margin;
-  const y = config.window.corner.includes('bottom')
-    ? workArea.y + workArea.height - size.height - margin
-    : workArea.y + margin;
-
-  return { x: Math.round(x), y: Math.round(y), ...size };
+function defaultFloatingPlacement() {
+  const area = floatingTargetDisplay().workArea;
+  return floatingSurfaceLayout(cornerRail(config, area), area, config.window.buttonSize);
 }
 
 function floatingTargetDisplay() {
@@ -538,9 +541,8 @@ function iconPath(name) {
   return fs.existsSync(target) ? target : undefined;
 }
 
-function createFloatingWindow() {
-  const bounds = floatingBounds();
-  floatingWindow = new BrowserWindow({
+function createInputWindow(bounds) {
+  return new BrowserWindow({
     ...bounds,
     ...(iconPath('app-icon.ico') ? { icon: iconPath('app-icon.ico') } : {}),
     frame: false,
@@ -563,13 +565,49 @@ function createFloatingWindow() {
     }
   });
 
+}
+
+function refitFloatingSurface() {
+  if (!floatingWindow || floatingWindow.isDestroyed() || !floatingPlacement) return;
+  const current = floatingWindow.getBounds();
+  const previous = floatingPlacement.rail;
+  const rail = { ...previous, x: current.x + previous.x, y: current.y + previous.y };
+  const area = screen.getDisplayMatching(rail).workArea;
+  const size = railSize(config);
+  // Keep the nearest edges anchored as the size slider moves.
+  if (rail.x + rail.width / 2 > area.x + area.width / 2) rail.x += rail.width - size.width;
+  if (rail.y + rail.height / 2 > area.y + area.height / 2) rail.y += rail.height - size.height;
+  rail.x = Math.max(area.x, Math.min(rail.x, area.x + area.width - size.width));
+  rail.y = Math.max(area.y, Math.min(rail.y, area.y + area.height - size.height));
+  applyFloatingPlacement(floatingSurfaceLayout({ ...rail, ...size }, area, config.window.buttonSize));
+}
+
+function applyFloatingPlacement(next) {
+  const current = floatingWindow.getBounds();
+  const previousRail = floatingPlacement?.rail;
+  const changedScreen = settingsWindow && floatingPlacement &&
+    screenForRail(floatingPlacement.bounds, previousRail).id !== screenForRail(next.bounds, next.rail).id;
+  floatingPlacement = next;
+  if (changedScreen) settingsWindow.webContents.send('display:changed');
+  if (Object.keys(next.bounds).some(key => current[key] !== next.bounds[key])) floatingWindow.setBounds(next.bounds);
+  if (!previousRail || Object.keys(next.rail).some(key => previousRail[key] !== next.rail[key])) {
+    floatingWindow.webContents.send('floating:rail-changed', next.rail);
+  }
+}
+
+function createFloatingWindow() {
+  floatingRailDragged = false;
+  floatingPlacement = defaultFloatingPlacement();
+  floatingWindow = createInputWindow(floatingPlacement.bounds);
+  floatingWindow.setShape([floatingPlacement.rail]);
   floatingWindow.setAlwaysOnTop(true, 'screen-saver');
-  updateFloatingWindowShape();
   floatingWindow.once('ready-to-show', () => {
     floatingWindow.showInactive();
     updateTrayMenu();
   });
   floatingWindow.on('show', () => updateTrayMenu());
+  floatingWindow.on('will-move', () => { floatingRailDragged = true; });
+  floatingWindow.on('moved', refitFloatingSurface);
   floatingWindow.on('hide', () => updateTrayMenu());
   floatingWindow.on('closed', () => {
     floatingWindow = null;
@@ -611,29 +649,15 @@ function createSettingsWindow() {
   loadRenderer(settingsWindow, 'settings');
 }
 
-function resizeFloatingWindow() {
+function resizeFloatingWindow(keepPosition = false) {
   if (!floatingWindow || floatingWindow.isDestroyed()) return;
-  floatingWindow.setBounds(floatingBounds());
-  updateFloatingWindowShape();
-  floatingWindow.setAlwaysOnTop(true, 'screen-saver');
-}
-
-function updateFloatingWindowShape() {
-  if (!floatingWindow || floatingWindow.isDestroyed() || typeof floatingWindow.setShape !== 'function') return;
-
-  const expandedSize = floatingSize(true);
-  if (sideActionsOpen) {
-    floatingWindow.setShape([{ x: 0, y: 0, width: expandedSize.width, height: expandedSize.height }]);
-    return;
+  if (keepPosition && floatingRailDragged) {
+    refitFloatingSurface();
+  } else {
+    floatingRailDragged = false;
+    applyFloatingPlacement(defaultFloatingPlacement());
   }
-
-  const compactSize = floatingSize(false);
-  floatingWindow.setShape([{
-    x: expandedSize.width - compactSize.width,
-    y: 0,
-    width: compactSize.width,
-    height: compactSize.height
-  }]);
+  floatingWindow.setAlwaysOnTop(true, 'screen-saver');
 }
 
 function trayIcon() {
@@ -758,12 +782,14 @@ function scheduleFloatingWindowReset(delay = 800) {
 function displayPresetMenuLabel(preset, index) {
   const normalized = normalizeDisplayPreset(preset, index);
   const orientationText = {
+    current: '沿用当前方向',
     landscape: '横向',
     portrait: '纵向',
     'landscape-flipped': '横向翻转',
     'portrait-flipped': '纵向翻转'
   }[normalized.orientation] || normalized.orientation;
-  return `${normalized.label} · ${orientationText} · 跟随系统`;
+  const size = effectiveDisplayDimensions(normalized);
+  return `${normalized.label} · ${normalized.width ? `${size.width} × ${size.height}` : '沿用当前分辨率'} · ${orientationText}${normalized.scalePercent ? ` · ${normalized.scalePercent}%` : ''}`;
 }
 
 function broadcastConfig() {
@@ -839,6 +865,7 @@ function shortcutToSendKeys(shortcut) {
 function inputSenderScript() {
   return `
 $ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @'
@@ -873,13 +900,17 @@ public static class NativeInput {
   [DllImport("user32.dll")] static extern bool AttachThreadInput(UInt32 idAttach, UInt32 idAttachTo, bool attach);
   [DllImport("kernel32.dll")] static extern UInt32 GetCurrentThreadId();
   [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)] static extern IntPtr LoadLibraryW(string path);
+  [DllImport("kernel32.dll")] static extern bool FreeLibrary(IntPtr module);
   [DllImport("kernel32.dll", CharSet=CharSet.Ansi, SetLastError=true)] static extern IntPtr GetProcAddress(IntPtr module, string name);
-  [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate UInt32 RpcFocus(IntPtr context);
+  [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate void RpcFocusIn(IntPtr context, IntPtr clientInfo);
+  [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate void RpcFocusOut(IntPtr context);
   [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate UInt32 RpcSimpleMessage(IntPtr context, UInt32 message, UInt32 param1, UInt32 param2);
   static IntPtr doubaoRpcModule;
-  static RpcFocus doubaoFocusIn;
-  static RpcFocus doubaoFocusOut;
+  static RpcFocusIn doubaoFocusIn;
+  static RpcFocusOut doubaoFocusOut;
   static RpcSimpleMessage doubaoSimpleMessage;
+  public static string DoubaoRpcPath;
+  static bool doubaoExplicitVoiceCommands;
   public static void SendChar(UInt16 scan, bool keyUp) {
     INPUT[] inputs = new INPUT[1];
     inputs[0].type = 1;
@@ -908,14 +939,33 @@ public static class NativeInput {
     return Marshal.GetDelegateForFunctionPointer(address, typeof(T)) as T;
   }
   static void EnsureDoubaoRpc(string rpcPath) {
-    if (doubaoRpcModule != IntPtr.Zero) return;
+    // Updaters leave an obsolete rpc.dll in the installation root. Match the
+    // running service, including when a newer version is installed but not active.
+    foreach (System.Diagnostics.Process service in System.Diagnostics.Process.GetProcessesByName("ImeService")) {
+      try {
+        string candidate = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(service.MainModule.FileName), "rpc.dll");
+        if (System.IO.File.Exists(candidate)) { rpcPath = candidate; break; }
+      } catch (System.ComponentModel.Win32Exception) {
+        // Fall back to the newest installed version if process access is denied.
+      } catch (InvalidOperationException) {
+        // The service may exit during an update.
+      } finally { service.Dispose(); }
+    }
+    if (doubaoRpcModule != IntPtr.Zero && String.Equals(DoubaoRpcPath, rpcPath, StringComparison.OrdinalIgnoreCase)) return;
+    if (doubaoRpcModule != IntPtr.Zero) {
+      FreeLibrary(doubaoRpcModule);
+      doubaoRpcModule = IntPtr.Zero;
+      DoubaoRpcPath = null;
+    }
     doubaoRpcModule = LoadLibraryW(rpcPath);
     if (doubaoRpcModule == IntPtr.Zero) {
       throw new InvalidOperationException("Unable to load Doubao RPC library " + Marshal.GetLastWin32Error());
     }
-    doubaoFocusIn = LoadExport<RpcFocus>("RpcPipe_FocusIn");
-    doubaoFocusOut = LoadExport<RpcFocus>("RpcPipe_FocusOut");
+    doubaoFocusIn = LoadExport<RpcFocusIn>("RpcPipe_FocusIn");
+    doubaoFocusOut = LoadExport<RpcFocusOut>("RpcPipe_FocusOut");
     doubaoSimpleMessage = LoadExport<RpcSimpleMessage>("RpcPipe_SimpleMessage");
+    doubaoExplicitVoiceCommands = GetProcAddress(doubaoRpcModule, "RpcPipe_FocusInExChecked") != IntPtr.Zero;
+    DoubaoRpcPath = rpcPath;
   }
   static void MakeForeground(IntPtr target, bool setFocus) {
     UInt32 processId;
@@ -941,6 +991,10 @@ public static class NativeInput {
   }
   public static void ToggleDoubaoVoice(string rpcPath, string pipeName) {
     EnsureDoubaoRpc(rpcPath);
+    if (doubaoExplicitVoiceCommands) {
+      ToggleCurrentDoubaoVoice(pipeName);
+      return;
+    }
     IntPtr previousForeground = GetForegroundWindow();
     IntPtr rpcContext = Marshal.StringToHGlobalAnsi(pipeName);
     Form focusWindow = new Form();
@@ -968,9 +1022,12 @@ public static class NativeInput {
       }
 
       Thread.Sleep(30);
-      doubaoFocusIn(rpcContext);
+      // FocusIn takes TWO arguments. Omitting clientInfo leaves an arbitrary
+      // pointer in RDX on x64; pass an explicit null for the empty client string.
+      doubaoFocusIn(rpcContext, IntPtr.Zero);
       focusRegistered = true;
-      doubaoSimpleMessage(rpcContext, 0x3e9, 0, 0);
+      UInt32 status = doubaoSimpleMessage(rpcContext, 0x3e9, 0, 0);
+      if (status == UInt32.MaxValue) throw new InvalidOperationException("Doubao voice service did not accept the request.");
       Thread.Sleep(120);
     } finally {
       if (focusRegistered) doubaoFocusOut(rpcContext);
@@ -983,6 +1040,40 @@ public static class NativeInput {
       Marshal.FreeHGlobal(rpcContext);
     }
   }
+  static UInt32 DoubaoMessage(IntPtr context, UInt32 message, UInt32 param) {
+    UInt32 result = doubaoSimpleMessage(context, message, param, 0);
+    if (result == UInt32.MaxValue) throw new InvalidOperationException("Doubao voice service did not accept the request.");
+    return result;
+  }
+  static void WaitForDoubaoRecording(IntPtr context, bool expected) {
+    for (int attempt = 0; attempt < 12; attempt++) {
+      if (((DoubaoMessage(context, 0x3ee, 0) & 1u) != 0) == expected) return;
+      Thread.Sleep(100);
+    }
+    throw new InvalidOperationException(expected
+      ? "Doubao did not enter recording state. Please check its microphone and network status."
+      : "Doubao did not stop recording.");
+  }
+  static void ToggleCurrentDoubaoVoice(string pipeName) {
+    IntPtr context = Marshal.StringToHGlobalAnsi(pipeName);
+    try {
+      // Newer services treat RPC TOGGLE (0x3e9) as stop-only, returning success
+      // without starting anything. Use explicit commands and verify state.
+      // Preserve the editor's focus owner so recognized text goes to that editor.
+      bool recording = (DoubaoMessage(context, 0x3ee, 0) & 1u) != 0;
+      if (recording) {
+        DoubaoMessage(context, 0x3f0, 0); // PRESS_STOP
+        WaitForDoubaoRecording(context, false);
+      } else {
+        DoubaoMessage(context, 0x3ef, 0); // PRESS_START (pre-start)
+        WaitForDoubaoRecording(context, true);
+        DoubaoMessage(context, 0x3f4, 1); // SHOW_WAVE, latched / hands-free
+        WaitForDoubaoRecording(context, true);
+      }
+    } finally {
+      Marshal.FreeHGlobal(context);
+    }
+  }
 }
 '@ -ReferencedAssemblies System.Windows.Forms,System.Drawing
 while (($line = [Console]::In.ReadLine()) -ne $null) {
@@ -991,6 +1082,7 @@ while (($line = [Console]::In.ReadLine()) -ne $null) {
   try {
     $request = $line | ConvertFrom-Json
     $id = [string]$request.id
+    $requestRpcPath = $null
     foreach ($action in $request.actions) {
       if ($action.type -eq 'char') {
         [NativeInput]::SendChar([UInt16]$action.scan, $false)
@@ -1004,14 +1096,21 @@ while (($line = [Console]::In.ReadLine()) -ne $null) {
         Start-Sleep -Milliseconds ([int]$action.ms)
       } elseif ($action.type -eq 'doubaoVoice') {
         [NativeInput]::ToggleDoubaoVoice([string]$action.rpcPath, [string]$action.pipeName)
+        $requestRpcPath = [NativeInput]::DoubaoRpcPath
       }
     }
-    [pscustomobject]@{ id = $id; ok = $true } | ConvertTo-Json -Compress
+    [Console]::Out.WriteLine(([pscustomobject]@{ id = $id; ok = $true; rpcPath = $requestRpcPath } | ConvertTo-Json -Compress))
   } catch {
-    [pscustomobject]@{ id = $id; ok = $false; error = $_.Exception.Message } | ConvertTo-Json -Compress
+    [Console]::Out.WriteLine(([pscustomobject]@{ id = $id; ok = $false; error = $_.Exception.Message } | ConvertTo-Json -Compress))
   }
 }
 `;
+}
+
+function inputSenderBootstrap() {
+  // Read the script from the first stdin line, leaving subsequent lines for
+  // requests. Passing the whole script in argv exceeds Windows' command limit.
+  return '& ([ScriptBlock]::Create([System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String([Console]::In.ReadLine()))))';
 }
 
 function ensureInputSender() {
@@ -1025,7 +1124,7 @@ function ensureInputSender() {
     '-ExecutionPolicy',
     'Bypass',
     '-EncodedCommand',
-    Buffer.from(inputSenderScript(), 'utf16le').toString('base64')
+    Buffer.from(inputSenderBootstrap(), 'utf16le').toString('base64')
   ], {
     windowsHide: true,
     stdio: ['pipe', 'pipe', 'pipe']
@@ -1052,6 +1151,10 @@ function ensureInputSender() {
     rejectPendingInputRequests(`Input sender exited with code ${code}`);
   });
 
+  inputSenderProcess.stdin.write(`${Buffer.from(inputSenderScript(), 'utf8').toString('base64')}\n`, 'utf8', (error) => {
+    if (error) rejectPendingInputRequests(error.message);
+  });
+
   return inputSenderProcess;
 }
 
@@ -1071,7 +1174,7 @@ function handleInputSenderLine(line) {
 
   clearTimeout(pending.timeout);
   inputSenderPending.delete(String(result.id));
-  pending.resolve(result.ok ? { ok: true } : { ok: false, error: result.error || 'Input sender failed.' });
+  pending.resolve(result.ok ? { ok: true, ...(result.rpcPath ? { rpcPath: result.rpcPath } : {}) } : { ok: false, error: result.error || 'Input sender failed.' });
 }
 
 function rejectPendingInputRequests(error) {
@@ -1146,6 +1249,15 @@ function sendNativeShortcut(shortcut) {
 function findDoubaoRpcPath() {
   const roots = [process.env.ProgramFiles, process.env['ProgramFiles(x86)']].filter(Boolean);
   for (const root of roots) {
+    const versions = path.join(root, 'DoubaoIME', 'versions');
+    if (fs.existsSync(versions)) {
+      const names = fs.readdirSync(versions).filter((name) => /^v\d+(\.\d+)*$/.test(name))
+        .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
+      for (const name of names) {
+        const candidate = path.join(versions, name, 'rpc.dll');
+        if (fs.existsSync(candidate)) return candidate;
+      }
+    }
     const candidate = path.join(root, 'DoubaoIME', 'rpc.dll');
     if (fs.existsSync(candidate)) return candidate;
   }
@@ -1160,7 +1272,7 @@ function sendDoubaoVoiceShortcut(shortcut, context) {
     type: 'doubaoVoice',
     rpcPath,
     pipeName: '\\\\.\\pipe\\ObricIme\\oime-server'
-  }]);
+  }]).then((result) => ({ ...result, route: 'doubao-rpc' }));
 }
 
 function sendNativeShortcutSequence(shortcuts) {
@@ -1290,116 +1402,63 @@ async function sendShortcutSequence(shortcuts) {
 }
 
 async function applyDisplayPresetFromTray(preset) {
-  const intentRevision = beginVirtualDisplayIntent();
-  const normalized = rememberVirtualDisplayPreset(preset, {
-    preserveVirtualDisplayIntent: true
-  });
-  const result = await applyDisplayPreset(normalized, { intentRevision });
-  if (result.stale || !virtualDisplayIntent.isCurrent(intentRevision)) return result;
-  const failedStep = [...result.results].reverse().find((step) => !step.ok);
-  const waitingForConnection = !result.ok && failedStep?.step === 'detect' && !failedStep.connected;
-  const appliedPreset = result.preset || normalized;
-  const appliedDimensions = effectiveDisplayDimensions(appliedPreset);
-
-  if (result.ok && config.remoteAutomation.resetFloatingWindow) {
-    scheduleFloatingWindowReset(800);
-  }
-
-  if (tray && typeof tray.displayBalloon === 'function') {
-    tray.displayBalloon({
-      title: waitingForConnection ? 'UU 虚拟屏未连接' : (result.ok ? '已切换 UU 虚拟屏方向' : 'UU 虚拟屏方向切换失败'),
-      content: waitingForConnection
-        ? '连接 UU 虚拟屏后，请再次点击该方向。'
-        : result.ok
-          ? `${appliedDimensions.width} × ${appliedDimensions.height}，沿用系统当前像素尺寸与缩放。`
-          : failedStep?.error || '请检查当前虚拟屏是否支持该方向。'
-    });
-  } else if (!result.ok && !waitingForConnection) {
-    dialog.showErrorBox('UU 虚拟屏方向切换失败', failedStep?.error || '请检查当前虚拟屏是否支持该方向。');
-  }
-
+  const result = await applyManualDisplay({ presetId: preset.id });
+  if (result.stale) return result;
+  const title = result.ok ? '屏幕预设' : '无法应用屏幕预设';
+  const content = result.ok ? `${preset.label} · ${result.width} × ${result.height}` : result.error;
+  if (tray?.displayBalloon) tray.displayBalloon({ title, content });
+  else if (!result.ok) dialog.showErrorBox(title, content);
   return result;
 }
 
-function rememberVirtualDisplayPreset(preset, saveOptions = {}) {
-  const normalized = normalizeDisplayPreset(preset);
-  const nextConfig = {
-    ...config,
-    virtualDisplay: {
-      ...config.virtualDisplay,
-      lastOrientation: normalized.orientation,
-      lastPresetId: normalized.id
+function applyManualDisplay(request) {
+  const presetId = request?.presetId;
+  const profile = presetId ? config.displayPresets.find(item => item.id === presetId) : request;
+  if (!profile || (profile.orientation !== 'current' && !displayOrientations.includes(profile.orientation))) {
+    return { ok: false, error: '请选择有效的显示方向或预设。' };
+  }
+  if (profile.scalePercent != null && !standardScales.includes(profile.scalePercent)) {
+    return { ok: false, error: '请选择有效的缩放百分比。' };
+  }
+  const screenPoint = currentScreenPoint();
+  const revision = virtualDisplayIntent.begin();
+  return virtualDisplayIntent.enqueue(revision, async () => {
+    const status = await getCurrentScreenStatus(screenPoint);
+    if (!virtualDisplayIntent.isCurrent(revision)) return { ok: false, stale: true };
+    if (!status.ok || !status.connected) return { ok: false, error: status.error || '当前屏幕已断开。' };
+    const target = createOrientationDisplayProfile(profile, status);
+    if (!target) return { ok: false, error: '分辨率无效，请重新选择。' };
+    const { monitorKey, scale } = status;
+    const savedScales = config.virtualDisplay.scaleBeforeCompact;
+    const savedScale = savedScales[monitorKey] || 0;
+    const overrideScale = profile.scalePercent != null || profile.compactScale === true;
+    if (overrideScale && (!monitorKey || !scale)) return { ok: false, error: '无法读取这块屏幕的缩放。' };
+    const originalScale = savedScale || (overrideScale ? scale : 0);
+    if (overrideScale && !savedScale) {
+      // Keep the original even if a mode change fails midway or another preset is queued.
+      saveConfig({ ...config, virtualDisplay: { ...config.virtualDisplay,
+        scaleBeforeCompact: { ...savedScales, [monitorKey]: originalScale } } },
+      { preserveFloatingBounds: true, preserveVirtualDisplayIntent: true });
     }
-  };
-  saveConfig(nextConfig, {
-    preserveFloatingBounds: true,
-    ...saveOptions
+    const result = await applyDisplayProfile(target, status, originalScale);
+    if (!virtualDisplayIntent.isCurrent(revision)) return { ok: false, stale: true };
+    const scaleBeforeCompact = { ...config.virtualDisplay.scaleBeforeCompact };
+    if (overrideScale && !savedScale && ['detect', 'validate', 'scale-validate', 'display-test'].includes(result.step)) {
+      delete scaleBeforeCompact[monitorKey];
+      saveConfig({ ...config, virtualDisplay: { ...config.virtualDisplay, scaleBeforeCompact } },
+        { preserveFloatingBounds: true, preserveVirtualDisplayIntent: true });
+    }
+    if (result.ok) {
+      if (!overrideScale && savedScale && result.scale === savedScale) delete scaleBeforeCompact[monitorKey];
+      saveConfig({ ...config, virtualDisplay: { ...config.virtualDisplay, scaleBeforeCompact,
+        lastPresetId: presetId || '', lastOrientation: target.orientation,
+        lastManualMode: presetId ? null : { ...normalizeResolution(profile.width, profile.height), orientation: profile.orientation,
+          ...scaleSettings(profile) } } },
+      { preserveFloatingBounds: true, preserveVirtualDisplayIntent: true });
+      settingsWindow?.webContents.send('display:changed');
+    }
+    return result;
   });
-  return config.displayPresets.find((item) => item.id === normalized.id) || normalized;
-}
-
-function beginVirtualDisplayIntent() {
-  return virtualDisplayIntent.begin();
-}
-
-function applyDisplayPreset(preset, options = {}) {
-  const intentRevision = Number.isInteger(options.intentRevision)
-    ? options.intentRevision
-    : virtualDisplayIntent.current();
-  return virtualDisplayIntent.enqueue(
-    intentRevision,
-    () => applyDisplayPresetNow(preset, { ...options, intentRevision })
-  );
-}
-
-async function applyDisplayPresetNow(preset, options = {}) {
-  const normalized = normalizeDisplayPreset(preset);
-  const status = options.sourceStatus || await readVirtualDisplayStatus();
-  if (!virtualDisplayIntent.isCurrent(options.intentRevision)) {
-    return { ok: false, stale: true, results: [] };
-  }
-  if (!status.connected) {
-    return {
-      ok: false,
-      preset: normalized,
-      candidateIndex: 0,
-      results: [{
-        ...status,
-        ok: false,
-        step: 'detect',
-        error: status.error || 'UU 虚拟屏未连接，请连接后再选择方向。'
-      }]
-    };
-  }
-
-  const orientationProfile = createOrientationDisplayProfile(normalized, status);
-  if (!orientationProfile) {
-    return {
-      ok: false,
-      preset: normalized,
-      candidateIndex: 0,
-      results: [{
-        ...status,
-        ok: false,
-        step: 'display',
-        error: '无法从 UU 虚拟屏读取当前设备的有效分辨率。'
-      }]
-    };
-  }
-
-  const displayResult = rememberVirtualDisplayStatus(
-    await applyVirtualDisplayProfile(orientationProfile, config.virtualDisplay.adapterName)
-  );
-  return {
-    ok: displayResult.ok,
-    preset: orientationProfile,
-    candidateIndex: 0,
-    results: [{
-      ...displayResult,
-      profile: orientationProfile,
-      candidateIndex: 0
-    }]
-  };
 }
 
 function effectiveDisplayDimensions(preset) {
@@ -1422,314 +1481,56 @@ function rememberVirtualDisplayStatus(status) {
   return status;
 }
 
-async function readVirtualDisplayStatus() {
-  return rememberVirtualDisplayStatus(
-    await getVirtualDisplayStatus(config.virtualDisplay.adapterName)
-  );
-}
-
-async function waitForConnectedVirtualDisplay(isCurrent) {
-  let status;
-  for (let attempt = 0; attempt < 7; attempt += 1) {
-    if (!isCurrent()) return { ok: false, stale: true, step: 'scale-refresh' };
-    status = await readVirtualDisplayStatus();
-    if (status.connected && status.deviceName) return status;
-    if (attempt < 6) await delay(300);
-  }
-  return status || {
-    ok: false,
-    connected: false,
-    step: 'detect',
-    error: 'UU 会话已连接，但尚未检测到虚拟屏。'
-  };
-}
-
-async function readUuTargetScale(status, isCurrent) {
-  let cacheResult;
-  for (let attempt = 0; attempt < 4; attempt += 1) {
-    if (!isCurrent()) return { ok: false, stale: true, step: 'scale-config' };
-    cacheResult = readGameViewerConfiguredScale(status.deviceName);
-    if (cacheResult.ok) {
-      return { ...cacheResult, source: 'uu-cache' };
-    }
-    if (attempt < 3) await delay(250);
-  }
-
-  if (!isCurrent()) return { ok: false, stale: true, step: 'scale-config' };
-  const displayResult = await getVirtualDisplayConfiguredScale(config.virtualDisplay.adapterName);
-  if (!displayResult.ok) return cacheResult || displayResult;
-  return {
-    ...displayResult,
-    source: 'display-config',
-    scale: displayResult.scale
-  };
-}
-
-async function refreshUuVirtualDisplayScale(sessionRevision) {
-  const isCurrent = () => (
-    gameViewerSessionConnected === true
-    && sessionRevision === gameViewerSessionRevision
-  );
-  const status = await waitForConnectedVirtualDisplay(isCurrent);
-  if (!status.connected || status.stale) return status;
-
-  const target = await readUuTargetScale(status, isCurrent);
-  if (!target.ok || target.stale || !isCurrent()) return target;
-
-  logDisplayAutomation('scale-target', {
-    sessionRevision,
-    deviceName: status.deviceName,
-    width: status.width,
-    height: status.height,
-    targetScale: target.scale,
-    source: target.source
-  });
-
-  // UU finishes its display/capture initialization after Windows announces the
-  // monitor. Applying before that point only changes the scale briefly.
-  await delay(UU_SCALE_SETTLE_DELAY_MS);
-  if (!isCurrent()) return { ok: false, stale: true, step: 'scale-settle' };
-
-  const firstResult = rememberVirtualDisplayStatus(
-    await reapplyVirtualDisplayScale(target.scale, config.virtualDisplay.adapterName)
-  );
-  logDisplayAutomation('scale-reapply', {
-    sessionRevision,
-    attempt: 1,
-    targetScale: target.scale,
-    result: firstResult
-  });
-  if (!firstResult.ok || !isCurrent()) {
-    return {
-      ...firstResult,
-      requestedScale: target.scale,
-      scaleSource: target.source
-    };
-  }
-
-  await delay(UU_SCALE_VERIFY_DELAY_MS);
-  if (!isCurrent()) return { ok: false, stale: true, step: 'scale-verify' };
-
-  let effectiveResult = await getVirtualDisplayEffectiveScale(config.virtualDisplay.adapterName);
-  logDisplayAutomation('scale-effective-verify', {
-    sessionRevision,
-    attempt: 1,
-    targetScale: target.scale,
-    result: effectiveResult
-  });
-
-  let result = firstResult;
-  if (!effectiveResult.ok || effectiveResult.scale !== target.scale) {
-    result = rememberVirtualDisplayStatus(
-      await reapplyVirtualDisplayScale(target.scale, config.virtualDisplay.adapterName)
-    );
-    logDisplayAutomation('scale-reapply', {
-      sessionRevision,
-      attempt: 2,
-      targetScale: target.scale,
-      result
-    });
-    if (!result.ok || !isCurrent()) {
-      return {
-        ...result,
-        requestedScale: target.scale,
-        scaleSource: target.source
-      };
-    }
-
-    await delay(450);
-    if (!isCurrent()) return { ok: false, stale: true, step: 'scale-verify' };
-    effectiveResult = await getVirtualDisplayEffectiveScale(config.virtualDisplay.adapterName);
-    logDisplayAutomation('scale-effective-verify', {
-      sessionRevision,
-      attempt: 2,
-      targetScale: target.scale,
-      result: effectiveResult
-    });
-  }
-
-  if (!effectiveResult.ok || effectiveResult.scale !== target.scale) {
-    return {
-      ...effectiveResult,
-      ok: false,
-      step: 'effective-scale-verify',
-      error: effectiveResult.error || `UU 虚拟屏实际缩放未保持为 ${target.scale}%。`,
-      requestedScale: target.scale,
-      scaleSource: target.source
-    };
-  }
-
-  return {
-    ...result,
-    effectiveScale: effectiveResult.scale,
-    requestedScale: target.scale,
-    scaleSource: target.source
-  };
-}
-
-function notifyScaleRefreshFailure(result) {
-  if (!result || result.stale || !gameViewerSessionConnected) return;
-  const message = result.error || '无法读取或重新应用 UU 虚拟屏的缩放配置。';
-  if (tray && typeof tray.displayBalloon === 'function') {
-    tray.displayBalloon({
-      title: 'UU 虚拟屏缩放刷新失败',
-      content: message
-    });
-  }
-}
-
-async function applyRemoteSessionAutomation(connected, options = {}) {
-  const automation = config.remoteAutomation || DEFAULT_REMOTE_AUTOMATION;
-  const sessionRevision = options.sessionRevision ?? gameViewerSessionRevision;
-
-  if (sessionRevision !== gameViewerSessionRevision) return;
-
+async function updateRemoteWindowPosition(connected, revision) {
   if (connected) {
-    const result = automation.refreshVirtualDisplayScale
-      ? await refreshUuVirtualDisplayScale(sessionRevision)
-      : await readVirtualDisplayStatus();
-    if (automation.refreshVirtualDisplayScale && !result.ok) {
-      notifyScaleRefreshFailure(result);
-    }
+    const status = await getVirtualDisplayStatus(config.virtualDisplay.adapterName);
+    if (revision !== gameViewerSessionRevision) return;
+    rememberVirtualDisplayStatus(status);
   } else {
     virtualDisplayNativeOrigin = undefined;
   }
-
-  if (sessionRevision !== gameViewerSessionRevision) return;
-  if ((options.connectionChanged || options.entrySync) && automation.resetFloatingWindow) {
-    scheduleFloatingWindowReset(800);
-  }
+  if (config.remoteAutomation.resetFloatingWindow) scheduleFloatingWindowReset(800);
 }
 
-function scheduleGameViewerSessionAutomation(connected, options = {}) {
-  const connectionChanged = gameViewerSessionConnected !== connected;
+function scheduleGameViewerSessionAutomation(connected) {
+  if (gameViewerSessionConnected === connected) return;
   gameViewerSessionConnected = connected;
-  gameViewerSessionRevision += 1;
-  const sessionRevision = gameViewerSessionRevision;
+  const revision = ++gameViewerSessionRevision;
   clearTimeout(gameViewerSessionAutomationTimer);
-  beginVirtualDisplayIntent();
-  logDisplayAutomation('session-scheduled', {
-    connected,
-    connectionChanged,
-    reason: options.reason || 'session-event',
-    sessionRevision
-  });
   gameViewerSessionAutomationTimer = setTimeout(() => {
-    gameViewerSessionAutomationTimer = undefined;
-    applyRemoteSessionAutomation(connected, {
-      connectionChanged,
-      entrySync: options.entrySync ?? (connectionChanged && connected),
-      sessionRevision
-    }).catch(() => undefined);
+    updateRemoteWindowPosition(connected, revision).catch(() => undefined);
   }, connected ? 700 : 250);
 }
 
 function registerGameViewerSessionAutomation() {
   gameViewerSessionWatcher = new GameViewerSessionWatcher({
-    onSessionChanged: ({ connected }) => scheduleGameViewerSessionAutomation(connected, {
-      reason: 'uu-session-log'
-    })
+    onSessionChanged: ({ connected }) => scheduleGameViewerSessionAutomation(connected)
   }).start();
 }
 
-function scheduleVirtualDisplayConnectionSync(options = {}) {
-  const revision = virtualDisplayConnectionSyncRevision + 1;
-  virtualDisplayConnectionSyncRevision = revision;
+function scheduleVirtualDisplayConnectionSync() {
+  const revision = ++virtualDisplayConnectionSyncRevision;
   clearTimeout(virtualDisplayConnectionSyncTimer);
   virtualDisplayConnectionSyncTimer = setTimeout(async () => {
-    virtualDisplayConnectionSyncTimer = undefined;
-    let status;
-
-    for (let attempt = 0; attempt < 4; attempt += 1) {
-      if (revision !== virtualDisplayConnectionSyncRevision) return;
-      status = await getVirtualDisplayStatus(config.virtualDisplay.adapterName);
-      if (status.connected) break;
-      if (attempt < 3) await delay(250);
-    }
-
-    if (revision !== virtualDisplayConnectionSyncRevision || !status) return;
-    if (status.connected) {
-      rememberVirtualDisplayStatus(status);
-      if (gameViewerSessionConnected !== true) {
-        scheduleGameViewerSessionAutomation(true, {
-          reason: options.reason || 'display-connected'
-        });
-        return;
-      }
-
-      if (options.checkScale && config.remoteAutomation?.refreshVirtualDisplayScale) {
-        const [configuredScale, effectiveScale] = await Promise.all([
-          getVirtualDisplayConfiguredScale(config.virtualDisplay.adapterName),
-          getVirtualDisplayEffectiveScale(config.virtualDisplay.adapterName)
-        ]);
-        if (revision !== virtualDisplayConnectionSyncRevision) return;
-
-        logDisplayAutomation('topology-scale-check', {
-          reason: options.reason || 'display-event',
-          deviceName: status.deviceName,
-          configuredScale: configuredScale.scale,
-          effectiveScale: effectiveScale.scale,
-          configuredOk: configuredScale.ok,
-          effectiveOk: effectiveScale.ok
-        });
-
-        if (
-          configuredScale.ok
-          && effectiveScale.ok
-          && configuredScale.scale !== effectiveScale.scale
-        ) {
-          scheduleGameViewerSessionAutomation(true, {
-            entrySync: false,
-            reason: 'effective-scale-mismatch'
-          });
-        }
-      }
-      return;
-    }
-
-    if (gameViewerSessionConnected === true) {
-      scheduleGameViewerSessionAutomation(false, {
-        reason: options.reason || 'display-disconnected'
-      });
-    }
-  }, Number(options.delay) || 500);
+    const status = await getVirtualDisplayStatus(config.virtualDisplay.adapterName);
+    if (revision !== virtualDisplayConnectionSyncRevision || !status.ok) return;
+    rememberVirtualDisplayStatus(status);
+    if (status.connected || gameViewerSessionConnected === true) scheduleGameViewerSessionAutomation(status.connected);
+    settingsWindow?.webContents.send('display:changed');
+  }, 500);
 }
 
 function registerVirtualDisplayConnectionEvents() {
-  displayAddedHandler = (_event, display) => {
-    logDisplayAutomation('display-added', { display });
-    scheduleVirtualDisplayConnectionSync({
-      checkScale: true,
-      delay: 500,
-      reason: 'display-added'
-    });
-  };
-  displayRemovedHandler = (_event, display) => {
-    logDisplayAutomation('display-removed', { display });
-    scheduleVirtualDisplayConnectionSync({
-      checkScale: true,
-      delay: 500,
-      reason: 'display-removed'
-    });
-  };
-  displayMetricsChangedHandler = (_event, display, changedMetrics) => {
-    logDisplayAutomation('display-metrics-changed', { display, changedMetrics });
-    scheduleVirtualDisplayConnectionSync({
-      checkScale: true,
-      delay: 500,
-      reason: 'display-metrics-changed'
-    });
+  displayAddedHandler = scheduleVirtualDisplayConnectionSync;
+  displayRemovedHandler = scheduleVirtualDisplayConnectionSync;
+  displayMetricsChangedHandler = () => {
+    resizeFloatingWindow(true);
+    scheduleVirtualDisplayConnectionSync();
   };
   screen.on('display-added', displayAddedHandler);
   screen.on('display-removed', displayRemovedHandler);
   screen.on('display-metrics-changed', displayMetricsChangedHandler);
-
-  // A one-time startup sync covers launching Vibe Shortcut during an active UU session.
-  scheduleVirtualDisplayConnectionSync({
-    checkScale: true,
-    delay: 500
-  });
-  logDisplayAutomation('startup-sync-scheduled');
+  scheduleVirtualDisplayConnectionSync();
 }
 
 function unregisterVirtualDisplayConnectionEvents() {
@@ -1788,15 +1589,6 @@ function stopRepeatShortcut() {
   return { ok: true };
 }
 
-function setSideActionsOpen(nextOpen) {
-  const open = Boolean(nextOpen);
-  if (sideActionsOpen === open) return { ok: true, open: sideActionsOpen };
-
-  sideActionsOpen = open;
-  updateFloatingWindowShape();
-  return { ok: true, open: sideActionsOpen };
-}
-
 function startupPath() {
   return process.env.PORTABLE_EXECUTABLE_FILE || process.execPath;
 }
@@ -1835,8 +1627,20 @@ function broadcastStartup(state = getStartupState()) {
 }
 
 function registerIpc() {
+  ipcMain.on('floating:rail', event => { event.returnValue = floatingPlacement?.rail ?? null; });
+  ipcMain.on('floating:regions', (event, regions) => {
+    if (event.sender === floatingWindow?.webContents && Array.isArray(regions) && regions.length &&
+        regions.every(r => r && [r.x,r.y,r.width,r.height].every(Number.isInteger) && r.width > 0 && r.height > 0)) {
+      floatingWindow.setShape(regions);
+    }
+    event.returnValue = null;
+  });
   ipcMain.handle('config:get', () => config);
-  ipcMain.handle('config:save', (_event, nextConfig, options) => saveConfig(nextConfig, options));
+  ipcMain.handle('config:save', (_event, nextConfig, options) => saveConfig({
+    ...nextConfig, virtualDisplay: config.virtualDisplay
+  }, options));
+  ipcMain.handle('display:modes', () => getCurrentScreenModes(currentScreenPoint()));
+  ipcMain.handle('display:apply', (_event, request) => applyManualDisplay(request));
   ipcMain.handle('shortcut:send', async (_event, shortcut, context) => {
     let result;
     try {
@@ -1862,7 +1666,6 @@ function registerIpc() {
   ipcMain.handle('text:insert', (_event, text, afterShortcut) => sendText(text, afterShortcut));
   ipcMain.handle('shortcut:startRepeat', (_event, shortcut) => startRepeatShortcut(shortcut));
   ipcMain.handle('shortcut:stopRepeat', () => stopRepeatShortcut());
-  ipcMain.handle('floating:setSideActionsOpen', (_event, open) => setSideActionsOpen(open));
   ipcMain.handle('startup:get', () => getStartupState());
   ipcMain.handle('startup:set', (_event, enabled) => {
     const state = setStartupEnabled(enabled);
@@ -1906,7 +1709,8 @@ if (!gotSingleInstanceLock) {
     }
   });
 
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
+    ({ floatingSurfaceLayout, cornerRail, railSize } = await import('./keyboard-layout.mjs'));
     config = loadConfig();
     registerAssetProtocol();
     registerIpc();
