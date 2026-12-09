@@ -19,9 +19,12 @@ Vibe Shortcut 解决的就是这个问题：把 AI 协作中最常用的几个�
 - Frosted-glass floating panel that stays on top.
 - Large round buttons designed for touch-screen use.
 - Configurable shortcuts, built-in icons, and custom button images.
-- Voice mode switcher for tools such as WeChat Input Method and 闪电说.
+- Voice mode switcher for tools such as WeChat Input Method and 闪电说, plus custom Doubao shortcuts.
 - Send button: short press sends `Enter`; long press or right click sends `Ctrl+Enter`.
 - Delete button: short press sends `Backspace`; long press repeats deletion; right click deletes to the beginning of the current input.
+- Touch keyboard with letter, number and full Windows layouts, including sticky `Shift`, `Ctrl`, `Alt` and `Win`.
+- Punctuation bar for one-tap Chinese commas, periods, exclamation marks and quotes, plus a screenshot shortcut; every item is editable.
+- Corner placement with insets that leave room for window title bars.
 - Windows system tray menu with settings and startup options.
 - Optional auto-start on Windows login.
 - Windows installer and portable build support.
@@ -29,22 +32,41 @@ Vibe Shortcut 解决的就是这个问题：把 AI 协作中最常用的几个�
 - 磨砂半透明玻璃悬浮面板，支持置顶显示。
 - 大号圆形按钮，适合触屏和拇指点击。
 - 每个按钮都可以配置快捷键、图标或图片。
-- 支持微信输入法、闪电说等语音输入快捷键切换。
+- 支持微信输入法、闪电说等语音输入快捷键切换，也支持自定义豆包快捷键。
 - 发送按钮：短按发送 `Enter`，长按或右键发送 `Ctrl+Enter`。
 - 删除按钮：短按发送 `Backspace`，长按连续删除，右键删除到当前输入光标前。
+- 触控键盘：字母、数字和完整 Windows 键盘三种布局，`Shift`、`Ctrl`、`Alt`、`Win` 可以点一下锁定。
+- 标点栏：一键输入中文逗号、句号、感叹号、引号，另有截图快捷键，每一项都可以修改。
+- 悬浮栏可以停在屏幕四角，并自动留出窗口标题栏的位置。
 - 系统托盘菜单提供设置入口和开机自启动选项。
 - 支持 Windows 安装包和便携版打包。
+
+### Phone remote control with UU Remote / 配合 UU 远程用手机控制电脑
+
+Vibe Shortcut works with the super screen of NetEase UU Remote (网易 UU 远程), so a phone, especially a foldable, can drive the PC comfortably.
+
+- Detects UU Remote sessions and can move the panel back to its chosen corner on connect and disconnect.
+- Display presets for foldable phones (cover or inner screen, portrait or landscape) set the resolution, orientation and scale of the screen the panel is on (the super screen during a remote session) in one click, from the settings window or by left-clicking the tray icon.
+- Manual mode reads the modes Windows reports for the current screen and only offers the scales that mode allows.
+
+Vibe Shortcut 配合网易 UU 远程的超级屏使用，让手机（尤其是折叠屏）也能顺手地操作电脑。
+
+- 识别 UU 远程连接，连接或断开后可以自动把悬浮栏放回设定的角落。
+- 折叠屏屏幕预设：外屏或内屏、纵向或横向，一键设置悬浮栏所在屏幕的分辨率、方向和缩放，远程时就是超级屏。可以在设置窗口里应用，也可以左键点击托盘图标应用。
+- 手动模式会读取 Windows 为当前屏幕提供的显示模式，只列出该模式可用的缩放。
 
 ## Who Is It For? / 适合谁
 
 - AI-assisted programmers who use voice input while coding or prompting.
 - Creators who write with AI and frequently switch between speaking, sending, and editing.
 - Touch-screen, tablet, or remote desktop users who want fewer keyboard and mouse interruptions.
+- People who control their PC from a phone, especially a foldable, through UU Remote.
 - Developers in mainland China who use AI tools together with local voice input tools.
 
 - 重度使用 AI 编程、AI 写作、AI 对话工具的人。
 - 想用语音输入提高效率，但又不想频繁切回键盘鼠标的人。
 - 使用触屏、平板、远程桌面、站立办公或移动办公场景的人。
+- 用手机（尤其是折叠屏）通过 UU 远程控制电脑的人。
 - 把 ChatGPT/Codex/各类 AI 工具与微信输入法、闪电说等语音输入工具组合使用的中国大陆用户。
 
 ## Requirements / 环境要求
@@ -103,11 +125,13 @@ All shortcuts can be changed from the settings window.
 - `Win` key combinations are supported through the native Windows input path.
 - Third-party product names and icons are used only to identify user-configurable shortcut presets. Trademarks belong to their respective owners.
 - Current implementation focuses on Windows. macOS/Linux support is not planned for the initial version.
+- UU Remote session detection relies on its super screen (`GameViewer Virtual Display Adapter`) and its client logs. Notes on the super screen's scaling behavior are in [docs/uu-remote-feedback](docs/uu-remote-feedback/README.md).
 
 - 本工具会把快捷键发送到当前焦点窗口。使用前请确保目标编辑器或聊天输入框处于焦点状态。
 - `Win` 组合键通过 Windows 原生输入路径发送。
 - 第三方产品名称和图标仅用于标识可配置的快捷键预设，相关商标归各自权利人所有。
 - 当前版本聚焦 Windows，首版暂不计划支持 macOS/Linux。
+- 识别 UU 远程连接依靠它的超级屏（`GameViewer Virtual Display Adapter`）和客户端日志。关于超级屏的缩放问题，见 [docs/uu-remote-feedback](docs/uu-remote-feedback/README.md)。
 
 ## License / 开源协议
 
