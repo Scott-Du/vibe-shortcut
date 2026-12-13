@@ -88,7 +88,7 @@ public static class DoubaoToolbar {
         }
       }
     }
-    if (pid == 0) throw new InvalidOperationException("请切到豆包输入法，在外观设置中开启桌面工具栏，再点选输入框。");
+    if (pid == 0) throw new InvalidOperationException("未找到豆包语音控件，请切到豆包输入法并点选输入框。");
     bool before = Recording(pid);
     Press(pid, directory);
     // A single toggle only. Retrying a delayed response can reverse the user's action.
@@ -102,7 +102,6 @@ public static class DoubaoToolbar {
   }
   delegate bool WindowCallback(IntPtr window, IntPtr data);
   [DllImport("user32.dll")] static extern bool EnumWindows(WindowCallback callback, IntPtr data);
-  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out int pid);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr window, System.Text.StringBuilder name, int size);
   [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr window, out Bounds bounds);
@@ -139,7 +138,9 @@ public static class DoubaoToolbar {
   static bool IsToolbar(IntPtr window, int pid, out Bounds bounds) {
     int owner;
     GetWindowThreadProcessId(window, out owner);
-    return GetClientRect(window, out bounds) && owner == pid && IsWindowVisible(window)
+    // Doubao keeps the same toolbar window when the desktop toggle is off.
+    // Address it in client coordinates without showing it or moving the pointer.
+    return GetClientRect(window, out bounds) && owner == pid
       && ClassName(window) == "OimeDirectUIWindow" && MatchesSize(bounds.right, bounds.bottom);
   }
   public static IntPtr Find(int pid) {
@@ -169,7 +170,7 @@ public static class DoubaoToolbar {
     IntPtr window = Find(pid);
     Bounds bounds;
     if (window == IntPtr.Zero || !IsToolbar(window, pid, out bounds))
-      throw new InvalidOperationException("Doubao toolbar is not visible. Select Doubao IME in an editable field and enable its desktop toolbar.");
+      throw new InvalidOperationException("未能唯一识别豆包语音控件，请重新点选输入框。");
     // Center of btn_voice within the 178 x 45 layout, in client coordinates.
     int x = (int)Math.Round(bounds.right * 51.0 / 178);
     int y = (int)Math.Round(bounds.bottom * 20.0 / 45);

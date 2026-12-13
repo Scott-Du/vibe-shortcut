@@ -16,10 +16,31 @@ test('native voice protocol starts, shows hands-free UI, stops, and detects reje
     });
     vm.runInContext(fs.readFileSync(filename, 'utf8').split('const gotSingleInstanceLock =')[0], main);
     const nativeCode = main.inputSenderScript().split("Add-Type -TypeDefinition @'\n")[1].split("\n'@ -ReferencedAssemblies")[0];
-    // Replace only the RPC delegate. The real C# state/command logic runs, but
-    // no keyboard input, microphone activation or real provider RPC can occur.
+    // Use a local static window for discovery and a mock delegate for voice RPC.
+    // No real Doubao window is contacted and no microphone is activated.
     const probe = `
 public static class VoiceProtocolProbe {
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)]
+  static extern IntPtr CreateWindowExW(int ex, string cls, string title, int style, int x, int y,
+    int w, int h, IntPtr parent, IntPtr menu, IntPtr instance, IntPtr param);
+  [DllImport("user32.dll")] static extern bool DestroyWindow(IntPtr hwnd);
+  static void CheckHiddenToolbar() {
+    int pid = System.Diagnostics.Process.GetCurrentProcess().Id;
+    IntPtr first = IntPtr.Zero, second = IntPtr.Zero;
+    try {
+      first = CreateWindowExW(0, "Static", "", unchecked((int)0x80000000), 0, 0, 178, 45,
+        IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+      if (first == IntPtr.Zero || DoubaoToolbar.Find(pid) != first)
+        throw new Exception("Hidden toolbar must be discoverable");
+      second = CreateWindowExW(0, "Static", "", unchecked((int)0x80000000), 0, 0, 178, 45,
+        IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+      if (second == IntPtr.Zero || DoubaoToolbar.Find(pid) != IntPtr.Zero)
+        throw new Exception("Ambiguous toolbar must fail closed");
+    } finally {
+      if (second != IntPtr.Zero) DestroyWindow(second);
+      if (first != IntPtr.Zero) DestroyWindow(first);
+    }
+  }
   public static uint State;
   public static bool Reject;
   public static bool RefuseStart;
@@ -33,6 +54,7 @@ public static class VoiceProtocolProbe {
     return 0;
   }
   public static void Run() {
+    CheckHiddenToolbar();
     if (!DoubaoToolbar.MatchesSize(178, 45) || !DoubaoToolbar.MatchesSize(267, 68) ||
         !DoubaoToolbar.MatchesSize(534, 135) || DoubaoToolbar.MatchesSize(144, 144) ||
         DoubaoToolbar.MatchesSize(0, 0)) throw new Exception("Incorrect toolbar bounds");
@@ -65,7 +87,7 @@ public static class VoiceProtocolProbe {
     const script = `$ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 Add-Type -TypeDefinition @'
-${nativeCode}${probe}
+${nativeCode.replace('"OimeDirectUIWindow"', '"Static"')}${probe}
 '@ -ReferencedAssemblies System.Windows.Forms,System.Drawing
 [VoiceProtocolProbe]::Run()
 Write-Output 'voice-protocol-ok'
