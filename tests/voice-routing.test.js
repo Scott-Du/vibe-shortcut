@@ -10,7 +10,7 @@ function loadMain(fileSystem, env = process.env) {
   const mainRequire = createRequire(filename);
   const context = vm.createContext({
     require: (name) => name === 'electron' ? {} : (name === 'fs' && fileSystem ? fileSystem : mainRequire(name)),
-    process: { ...process, env }, Buffer, setTimeout, clearTimeout
+    process: { ...process, env }, Buffer, setTimeout, clearTimeout, __dirname: path.dirname(filename)
   });
   // Load the real routing/config functions without starting an Electron instance.
   const source = fs.readFileSync(filename, 'utf8').split('const gotSingleInstanceLock =')[0];
@@ -92,5 +92,46 @@ test('adapter errors remain failures and never fall back to ignored keys', async
   const result = await main.sendShortcut('Ctrl+I', { kind: 'voice', label: '豆包' });
   assert.equal(result.ok, false);
   assert.equal(result.error, 'service unavailable');
+  assert.equal(result.route, 'doubao-rpc');
+  assert.equal(result.requestedRpcPath, 'test-rpc.dll');
+  assert.equal(result.rpcPath, undefined);
+});
+
+test('native helper can select a different running service DLL even on failure', async () => {
+  const main = loadMain();
+  main.findDoubaoRpcPath = () => 'newest.dll';
+  main.sendInputActions = async () => ({ ok: false, rpcPath: 'running.dll', error: 'timeout' });
+  const result = await main.sendShortcut('Ctrl+U', { kind: 'voice', label: '豆包输入法' });
+  assert.equal(result.requestedRpcPath, 'newest.dll');
+  assert.equal(result.rpcPath, 'running.dll');
+});
+
+test('1.1.3.7 uses one toolbar action per in-flight request, never a keyboard fallback', async () => {
+  const main = loadMain();
+  const directory = path.join('versions', 'v1.1.3.7');
+  main.findDoubaoRpcPath = () => path.join(directory, 'rpc.dll');
+  const calls = [];
+  main.sendInputActions = async actions => {
+    calls.push(actions);
+    return { ok: false, error: 'hidden' };
+  };
+  main.sendNativeShortcut = () => assert.fail('no key injection');
+  const tap = () => main.sendShortcut('Ctrl+U', { kind: 'voice', label: '豆包输入法' });
+  const [a, b] = await Promise.all([tap(), tap()]);
+  assert.equal(a.route, 'doubao-toolbar');
+  assert.equal(b.ok, false);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][0].directory, directory);
+  assert.equal(calls[0][0].type, 'doubaoToolbar');
+  await tap();
+  assert.equal(calls.length, 2);
+});
+
+test('1.1.1.13 retains the existing RPC route', async () => {
+  const main = loadMain();
+  main.findDoubaoRpcPath = () => path.join('versions', 'v1.1.1.13', 'rpc.dll');
+  main.sendInputActions = async ([action]) => ({ ok: action.type === 'doubaoVoice' });
+  const result = await main.sendShortcut('Ctrl+U', { kind: 'voice', label: '豆包' });
+  assert.equal(result.ok, true);
   assert.equal(result.route, 'doubao-rpc');
 });

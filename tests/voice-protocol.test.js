@@ -12,7 +12,7 @@ test('native voice protocol starts, shows hands-free UI, stops, and detects reje
     const localRequire = createRequire(filename);
     const main = vm.createContext({
       require: (name) => name === 'electron' ? {} : localRequire(name),
-      process, Buffer, setTimeout, clearTimeout
+      process, Buffer, setTimeout, clearTimeout, __dirname: path.dirname(filename)
     });
     vm.runInContext(fs.readFileSync(filename, 'utf8').split('const gotSingleInstanceLock =')[0], main);
     const nativeCode = main.inputSenderScript().split("Add-Type -TypeDefinition @'\n")[1].split("\n'@ -ReferencedAssemblies")[0];
@@ -33,6 +33,9 @@ public static class VoiceProtocolProbe {
     return 0;
   }
   public static void Run() {
+    if (!DoubaoToolbar.MatchesSize(178, 45) || !DoubaoToolbar.MatchesSize(267, 68) ||
+        !DoubaoToolbar.MatchesSize(534, 135) || DoubaoToolbar.MatchesSize(144, 144) ||
+        DoubaoToolbar.MatchesSize(0, 0)) throw new Exception("Incorrect toolbar bounds");
     var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static;
     var field = typeof(NativeInput).GetField("doubaoSimpleMessage", flags);
     field.SetValue(null, Delegate.CreateDelegate(field.FieldType, typeof(VoiceProtocolProbe).GetMethod("Message")));
@@ -78,7 +81,7 @@ test('native helper replies before stdin closes, without sending any input',
     const localRequire = createRequire(filename);
     const main = vm.createContext({
       require: (name) => name === 'electron' ? {} : localRequire(name),
-      process, Buffer, setTimeout, clearTimeout
+      process, Buffer, setTimeout, clearTimeout, __dirname: path.dirname(filename)
     });
     vm.runInContext(fs.readFileSync(filename, 'utf8').split('const gotSingleInstanceLock =')[0], main);
     try {
@@ -87,4 +90,45 @@ test('native helper replies before stdin closes, without sending any input',
         assert.equal(result.ok, true, result.error);
       }
     } finally { main.stopInputSender(); }
+  });
+
+test('toolbar IPC survives two presses and a Chinese helper path without requesting elevation or recording',
+  { skip: process.platform !== 'win32' }, async () => {
+    const os = require('node:os');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'Vibe-语音-'));
+    const root = path.resolve(__dirname, '../electron');
+    const helper = path.join(dir, 'MockVoice.exe');
+    const source = path.join(dir, 'stub.cs');
+    const filename = path.join(root, 'main.js');
+    const localRequire = createRequire(filename);
+    const main = vm.createContext({
+      require: name => name === 'electron' ? {} : localRequire(name),
+      process, Buffer, setTimeout, clearTimeout, __dirname: root
+    });
+    vm.runInContext(fs.readFileSync(filename, 'utf8').split('const gotSingleInstanceLock =')[0], main);
+    try {
+      fs.writeFileSync(source, `static class DoubaoToolbar {
+        static bool active;
+        public static string Toggle(string directory) {
+          active = !active;
+          return active ? "started" : "stopped";
+        }
+      }`);
+      execFileSync(path.join(process.env.SystemRoot, 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'),
+        ['/nologo', '/target:winexe', '/platform:x64', '/out:' + helper, source, path.join(root, 'doubao-helper.cs')],
+        { windowsHide: true });
+      const script = main.inputSenderScript()
+        .replace('Verb = "runas"', 'Verb = "open"')
+        .replace('try { return DoubaoToolbar.Toggle(directory); }', 'try { throw new UnauthorizedAccessException(); }');
+      assert.doesNotMatch(script, /"runas"|return DoubaoToolbar\.Toggle\(directory\)/);
+      main.inputSenderScript = () => script;
+      for (const expected of ['started', 'stopped']) {
+        const reply = await main.sendInputActions([{ type: 'doubaoToolbar', directory: dir, helper }]);
+        assert.equal(reply.ok, true, reply.error);
+        assert.equal(reply.voiceState, expected);
+      }
+    } finally {
+      main.stopInputSender();
+      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    }
   });

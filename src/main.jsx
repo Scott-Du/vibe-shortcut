@@ -1232,6 +1232,17 @@ function SettingsApp() {
           <div>
             <h2>语音</h2>
             <p>当前使用：{getActiveVoiceMode(draft).label} · {getActiveVoiceMode(draft).shortcut || '未设置'}</p>
+            {!VOICE_MODE_ORDER.some(id => /(?:豆包|doubao)/i.test(voiceModes.options[id].label)) && (
+              <button type="button" onClick={() => {
+                const current = voiceModes.options.lightning;
+                if (window.confirm(`将「${current.label}」替换为豆包输入法并设为当前模式？该模式的图标和快捷键将重置为豆包图标和 Ctrl+U。`)) {
+                  updateVoiceMode('lightning', {
+                    label: '豆包输入法', shortcut: 'Ctrl+U',
+                    iconType: 'image', image: 'vibe-asset://voice-doubao.png'
+                  });
+                }
+              }}>使用豆包预设</button>
+            )}
           </div>
         </div>
 
@@ -1253,7 +1264,7 @@ function SettingsApp() {
 
                 <div className="voice-mode-fields">
                   {/(?:豆包|doubao)/i.test(voiceMode.label) && (
-                    <small>豆包会忽略模拟快捷键，悬浮按钮使用兼容方式启动语音。</small>
+                    <small>名称需保留“豆包”或“Doubao”。豆包 1.1.3.7 请在“外观”开启桌面工具栏，切到豆包并点选输入框。</small>
                   )}
                   <div className="field-row">
                     <button type="button" disabled={selected} onClick={() => setActiveVoiceMode(modeId)}>

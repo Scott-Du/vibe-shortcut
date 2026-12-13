@@ -1,5 +1,7 @@
 # Vibe Shortcut
 
+**Windows 10 及以上版本（x64）** · Windows 10 or later (x64)
+
 ## About / 项目定位
 
 Vibe Shortcut is a Windows floating shortcut panel built for AI-assisted workflows.
@@ -54,6 +56,18 @@ Vibe Shortcut 配合网易 UU 远程的超级屏使用，让手机（尤其是�
 - 识别 UU 远程连接，连接或断开后可以自动把悬浮栏放回设定的角落。
 - 折叠屏屏幕预设：外屏或内屏、纵向或横向，一键设置悬浮栏所在屏幕的分辨率、方向和缩放，远程时就是超级屏。可以在设置窗口里应用，也可以左键点击托盘图标应用。
 - 手动模式会读取 Windows 为当前屏幕提供的显示模式，只列出该模式可用的缩放。
+
+## 豆包语音输入
+
+本次在 Windows 11 x64、豆包输入法 1.1.3.7 上验证了录音、停止和文字回填。新版工具栏助手使用 Windows 10 1703 引入的每显示器 DPI 感知功能。Windows 10 未做真机测试。
+
+1. 在 Vibe 设置的「语音」中选择豆包。如果还没有豆包模式，点「使用豆包预设」可将第二个模式替换为豆包输入法。自定义名称时请保留“豆包”或“Doubao”。
+2. 使用豆包输入法 1.1.3.7 时，在豆包「外观」中开启「在桌面展示工具栏」，切换到豆包后将光标放在输入框里。通过 UU 远程使用时，确认声音已传到电脑的麦克风。
+3. 短按 Vibe 语音按钮开始，再按一次结束。若 Windows 拒绝普通权限的工具栏点击，Vibe 会请求运行随附的 `VibeDoubao.exe`。确认用时超过 12 秒时，助手会先进入就绪状态，回到输入框再按一次即可开始。助手随 Vibe 的语音进程退出。无需把整个 Vibe 设置为始终以管理员身份运行。
+
+1.1.3.7 的适配器会核对进程路径、工具栏布局和尺寸，仅操作豆包的麦克风按钮。它通过 Windows 音频会话判断开始和停止，不能判断文字是否已回填。1.1.1.13 等其他版本保留原有的语音 RPC 调用。`%APPDATA%\vibe-shortcut\voice-input.log` 中的 `route` 可区分 `doubao-toolbar` 和 `doubao-rpc`。
+
+在 Windows x64 本地开发前运行 `node scripts/build-voice-helper.js`。打包流程通过 `beforePack` 自动使用 .NET Framework 4 的 C# 编译器构建助手并将其放入 `resources`。
 
 ## Who Is It For? / 适合谁
 
