@@ -1264,7 +1264,7 @@ function SettingsApp() {
 
                 <div className="voice-mode-fields">
                   {/(?:豆包|doubao)/i.test(voiceMode.label) && (
-                    <small>名称需保留“豆包”或“Doubao”。豆包 1.1.3.7 请在“外观”开启桌面工具栏，切到豆包并点选输入框。</small>
+                    <small>名称需保留“豆包”或“Doubao”。切到豆包并点选输入框即可，豆包 1.1.3.7 可隐藏桌面工具栏。</small>
                   )}
                   <div className="field-row">
                     <button type="button" disabled={selected} onClick={() => setActiveVoiceMode(modeId)}>
