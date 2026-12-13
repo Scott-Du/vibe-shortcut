@@ -126,9 +126,6 @@ let settingsWindow;
 let tray;
 let config;
 let repeatProcess;
-let inputSenderProcess;
-let inputSenderBuffer = '';
-let inputSenderRequestId = 0;
 const virtualDisplayIntent = createLatestIntentQueue();
 let virtualDisplayNativeOrigin;
 let gameViewerSessionConnected;
@@ -141,7 +138,6 @@ let displayAddedHandler;
 let displayRemovedHandler;
 let displayMetricsChangedHandler;
 let floatingResetTimer;
-const inputSenderPending = new Map();
 
 function configPath() {
   return path.join(app.getPath('userData'), 'config.json');
@@ -863,8 +859,10 @@ function shortcutToSendKeys(shortcut) {
 }
 
 function inputSenderScript() {
+  const toolbar = fs.readFileSync(path.join(__dirname, 'doubao-toolbar.cs'), 'utf8');
   return `
 $ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 $ProgressPreference = 'SilentlyContinue'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
@@ -874,6 +872,8 @@ using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
+${toolbar.replace(/^using [\w.]+;\s*/gm, '')}
+${fs.readFileSync(path.join(__dirname, 'doubao-client.cs'), 'utf8')}
 public static class NativeInput {
   [StructLayout(LayoutKind.Sequential)] public struct INPUT { public UInt32 type; public INPUTUNION u; }
   [StructLayout(LayoutKind.Explicit)] public struct INPUTUNION {
@@ -1051,7 +1051,7 @@ public static class NativeInput {
       Thread.Sleep(100);
     }
     throw new InvalidOperationException(expected
-      ? "Doubao did not enter recording state. Please check its microphone and network status."
+      ? "Doubao did not enter recording state within 1.2s. Test the physical shortcut and check IME compatibility."
       : "Doubao did not stop recording.");
   }
   static void ToggleCurrentDoubaoVoice(string pipeName) {
@@ -1083,6 +1083,7 @@ while (($line = [Console]::In.ReadLine()) -ne $null) {
     $request = $line | ConvertFrom-Json
     $id = [string]$request.id
     $requestRpcPath = $null
+    $voiceState = $null
     foreach ($action in $request.actions) {
       if ($action.type -eq 'char') {
         [NativeInput]::SendChar([UInt16]$action.scan, $false)
@@ -1094,14 +1095,17 @@ while (($line = [Console]::In.ReadLine()) -ne $null) {
         Start-Sleep -Milliseconds 8
       } elseif ($action.type -eq 'sleep') {
         Start-Sleep -Milliseconds ([int]$action.ms)
+      } elseif ($action.type -eq 'doubaoToolbar') {
+        $voiceState = [DoubaoClient]::Toggle([string]$action.directory, [string]$action.helper)
       } elseif ($action.type -eq 'doubaoVoice') {
         [NativeInput]::ToggleDoubaoVoice([string]$action.rpcPath, [string]$action.pipeName)
         $requestRpcPath = [NativeInput]::DoubaoRpcPath
       }
     }
-    [Console]::Out.WriteLine(([pscustomobject]@{ id = $id; ok = $true; rpcPath = $requestRpcPath } | ConvertTo-Json -Compress))
+    [Console]::Out.WriteLine(([pscustomobject]@{ id = $id; ok = $true; rpcPath = $requestRpcPath; voiceState = $voiceState } | ConvertTo-Json -Compress))
   } catch {
-    [Console]::Out.WriteLine(([pscustomobject]@{ id = $id; ok = $false; error = $_.Exception.Message } | ConvertTo-Json -Compress))
+    if ($action.type -eq 'doubaoVoice') { $requestRpcPath = [NativeInput]::DoubaoRpcPath }
+    [Console]::Out.WriteLine(([pscustomobject]@{ id = $id; ok = $false; rpcPath = $requestRpcPath; error = $_.Exception.GetBaseException().Message } | ConvertTo-Json -Compress))
   }
 }
 `;
@@ -1110,117 +1114,143 @@ while (($line = [Console]::In.ReadLine()) -ne $null) {
 function inputSenderBootstrap() {
   // Read the script from the first stdin line, leaving subsequent lines for
   // requests. Passing the whole script in argv exceeds Windows' command limit.
-  return '& ([ScriptBlock]::Create([System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String([Console]::In.ReadLine()))))';
+  return '[Console]::InputEncoding = [System.Text.UTF8Encoding]::new($false); & ([ScriptBlock]::Create([System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String([Console]::In.ReadLine()))))';
 }
 
-function ensureInputSender() {
-  if (inputSenderProcess && !inputSenderProcess.killed && inputSenderProcess.stdin.writable) {
+// A Windows consent dialog for Doubao must never queue unrelated editor keystrokes.
+function createInputSender() {
+  let inputSenderProcess;
+  let inputSenderBuffer = '';
+  let inputSenderRequestId = 0;
+  const inputSenderPending = new Map();
+
+  function ensureInputSender() {
+    if (inputSenderProcess && !inputSenderProcess.killed && inputSenderProcess.stdin.writable) {
+      return inputSenderProcess;
+    }
+
+    inputSenderBuffer = '';
+    const child = inputSenderProcess = spawn('powershell.exe', [
+      '-NoProfile',
+      '-ExecutionPolicy',
+      'Bypass',
+      '-EncodedCommand',
+      Buffer.from(inputSenderBootstrap(), 'utf16le').toString('base64')
+    ], {
+      windowsHide: true,
+      stdio: ['pipe', 'pipe', 'pipe']
+    });
+
+    inputSenderProcess.stdout.on('data', (chunk) => {
+      inputSenderBuffer += chunk.toString();
+      const lines = inputSenderBuffer.split(/\r?\n/);
+      inputSenderBuffer = lines.pop() || '';
+      for (const line of lines) handleInputSenderLine(line);
+    });
+
+    inputSenderProcess.stderr.on('data', () => {
+      // Keep stderr drained; request-level errors are reported through stdout.
+    });
+
+    inputSenderProcess.on('error', (error) => {
+      rejectPendingInputRequests(error.message);
+    });
+
+    inputSenderProcess.on('exit', (code) => {
+      if (child !== inputSenderProcess) return;
+      inputSenderProcess = null;
+      inputSenderBuffer = '';
+      rejectPendingInputRequests(`Input sender exited with code ${code}`);
+    });
+
+    inputSenderProcess.stdin.write(`${Buffer.from(inputSenderScript(), 'utf8').toString('base64')}\n`, 'utf8', (error) => {
+      if (error) rejectPendingInputRequests(error.message);
+    });
+
     return inputSenderProcess;
   }
 
-  inputSenderBuffer = '';
-  inputSenderProcess = spawn('powershell.exe', [
-    '-NoProfile',
-    '-ExecutionPolicy',
-    'Bypass',
-    '-EncodedCommand',
-    Buffer.from(inputSenderBootstrap(), 'utf16le').toString('base64')
-  ], {
-    windowsHide: true,
-    stdio: ['pipe', 'pipe', 'pipe']
-  });
+  function handleInputSenderLine(line) {
+    const trimmed = line.trim();
+    if (!trimmed) return;
 
-  inputSenderProcess.stdout.on('data', (chunk) => {
-    inputSenderBuffer += chunk.toString();
-    const lines = inputSenderBuffer.split(/\r?\n/);
-    inputSenderBuffer = lines.pop() || '';
-    for (const line of lines) handleInputSenderLine(line);
-  });
+    let result;
+    try {
+      result = JSON.parse(trimmed);
+    } catch {
+      return;
+    }
 
-  inputSenderProcess.stderr.on('data', () => {
-    // Keep stderr drained; request-level errors are reported through stdout.
-  });
+    const pending = inputSenderPending.get(String(result.id));
+    if (!pending) return;
 
-  inputSenderProcess.on('error', (error) => {
-    rejectPendingInputRequests(error.message);
-  });
+    clearTimeout(pending.timeout);
+    inputSenderPending.delete(String(result.id));
+    const response = result.ok ? { ok: true } : { ok: false, error: result.error || 'Input sender failed.' };
+    if (result.rpcPath) response.rpcPath = result.rpcPath;
+    if (result.voiceState) response.voiceState = result.voiceState;
+    pending.resolve(response);
+  }
 
-  inputSenderProcess.on('exit', (code) => {
+  function rejectPendingInputRequests(error) {
+    for (const [id, pending] of inputSenderPending.entries()) {
+      clearTimeout(pending.timeout);
+      pending.resolve({ ok: false, error });
+      inputSenderPending.delete(id);
+    }
+  }
+
+  function stopInputSender() {
+    if (!inputSenderProcess || inputSenderProcess.killed) return;
+    try {
+      inputSenderProcess.stdin.end();
+    } catch {
+      // Best-effort shutdown.
+    }
+    try {
+      inputSenderProcess.kill();
+    } catch {
+      // Best-effort shutdown.
+    }
     inputSenderProcess = null;
     inputSenderBuffer = '';
-    rejectPendingInputRequests(`Input sender exited with code ${code}`);
-  });
-
-  inputSenderProcess.stdin.write(`${Buffer.from(inputSenderScript(), 'utf8').toString('base64')}\n`, 'utf8', (error) => {
-    if (error) rejectPendingInputRequests(error.message);
-  });
-
-  return inputSenderProcess;
-}
-
-function handleInputSenderLine(line) {
-  const trimmed = line.trim();
-  if (!trimmed) return;
-
-  let result;
-  try {
-    result = JSON.parse(trimmed);
-  } catch {
-    return;
+    rejectPendingInputRequests('Input sender stopped.');
   }
 
-  const pending = inputSenderPending.get(String(result.id));
-  if (!pending) return;
+  function sendInputActions(actions) {
+    if (!actions.length) return Promise.resolve({ ok: false, error: 'Input action list is empty.' });
 
-  clearTimeout(pending.timeout);
-  inputSenderPending.delete(String(result.id));
-  pending.resolve(result.ok ? { ok: true, ...(result.rpcPath ? { rpcPath: result.rpcPath } : {}) } : { ok: false, error: result.error || 'Input sender failed.' });
+    return new Promise((resolve) => {
+      const child = ensureInputSender();
+      const id = String(++inputSenderRequestId);
+      const timeout = setTimeout(() => {
+        inputSenderPending.delete(id);
+        if (actions.some(a => a.type === 'doubaoToolbar')) stopInputSender();
+        resolve({ ok: false, error: 'Input sender timed out.' });
+      }, actions.some(action => action.type === 'doubaoToolbar') ? 130000 : 5000);
+
+      inputSenderPending.set(id, { resolve, timeout });
+      child.stdin.write(`${JSON.stringify({ id, actions })}\n`, 'utf8', (error) => {
+        if (!error || !inputSenderPending.has(id)) return;
+        clearTimeout(timeout);
+        inputSenderPending.delete(id);
+        resolve({ ok: false, error: error.message });
+      });
+    });
+  }
+
+  return { start: ensureInputSender, stop: stopInputSender, send: sendInputActions };
 }
 
-function rejectPendingInputRequests(error) {
-  for (const [id, pending] of inputSenderPending.entries()) {
-    clearTimeout(pending.timeout);
-    pending.resolve({ ok: false, error });
-    inputSenderPending.delete(id);
-  }
+const keyboardSender = createInputSender();
+const voiceSender = createInputSender();
+function sendInputActions(actions) {
+  return (actions.some(action => action.type === 'doubaoToolbar') ? voiceSender : keyboardSender).send(actions);
 }
 
 function stopInputSender() {
-  if (!inputSenderProcess || inputSenderProcess.killed) return;
-  try {
-    inputSenderProcess.stdin.end();
-  } catch {
-    // Best-effort shutdown.
-  }
-  try {
-    inputSenderProcess.kill();
-  } catch {
-    // Best-effort shutdown.
-  }
-  inputSenderProcess = null;
-  inputSenderBuffer = '';
-  rejectPendingInputRequests('Input sender stopped.');
-}
-
-function sendInputActions(actions) {
-  if (!actions.length) return Promise.resolve({ ok: false, error: 'Input action list is empty.' });
-
-  return new Promise((resolve) => {
-    const child = ensureInputSender();
-    const id = String(++inputSenderRequestId);
-    const timeout = setTimeout(() => {
-      inputSenderPending.delete(id);
-      resolve({ ok: false, error: 'Input sender timed out.' });
-    }, 5000);
-
-    inputSenderPending.set(id, { resolve, timeout });
-    child.stdin.write(`${JSON.stringify({ id, actions })}\n`, 'utf8', (error) => {
-      if (!error || !inputSenderPending.has(id)) return;
-      clearTimeout(timeout);
-      inputSenderPending.delete(id);
-      resolve({ ok: false, error: error.message });
-    });
-  });
+  voiceSender.stop();
+  keyboardSender.stop();
 }
 
 function nativeEventsToInputActions(events) {
@@ -1264,15 +1294,27 @@ function findDoubaoRpcPath() {
   return '';
 }
 
+let toolbarRequest = null;
 function sendDoubaoVoiceShortcut(shortcut, context) {
   if (!isDoubaoVoiceShortcut(shortcut, context)) return null;
   const rpcPath = findDoubaoRpcPath();
   if (!rpcPath) return Promise.resolve({ ok: false, error: 'Doubao IME RPC library was not found.' });
+  const directory = path.dirname(rpcPath);
+  // Only this release has been observed to return an idle flag throughout PRESS_START.
+  // Leave the RPC route alone for existing installations, including 1.1.1.13.
+  if (path.basename(directory).toLowerCase() === 'v1.1.3.7') {
+    if (toolbarRequest) return toolbarRequest;
+    const helper = path.join(app?.isPackaged ? process.resourcesPath : path.resolve(__dirname, '../out'), 'VibeDoubao.exe');
+    toolbarRequest = sendInputActions([{ type: 'doubaoToolbar', directory, helper }])
+      .then(result => ({ ...result, route: 'doubao-toolbar', directory }))
+      .finally(() => { toolbarRequest = null; });
+    return toolbarRequest;
+  }
   return sendInputActions([{
     type: 'doubaoVoice',
     rpcPath,
     pipeName: '\\\\.\\pipe\\ObricIme\\oime-server'
-  }]).then((result) => ({ ...result, route: 'doubao-rpc' }));
+  }]).then((result) => ({ ...result, route: 'doubao-rpc', requestedRpcPath: rpcPath }));
 }
 
 function sendNativeShortcutSequence(shortcuts) {
@@ -1649,6 +1691,9 @@ function registerIpc() {
       result = { ok: false, error: error.message };
     }
     if (context?.kind === 'voice') {
+      if (result.voiceState === 'ready' && tray && typeof tray.displayBalloon === 'function') {
+        tray.displayBalloon({ title: '豆包助手已就绪', content: '确认用时较长，尚未录音。请回到输入框再按一次语音按钮。' });
+      }
       try {
         fs.appendFileSync(path.join(app.getPath('userData'), 'voice-input.log'),
           `${new Date().toISOString()} ${JSON.stringify({ shortcut, modeId: context.modeId, label: context.label, ...result })}\n`, 'utf8');
@@ -1716,7 +1761,7 @@ if (!gotSingleInstanceLock) {
     registerIpc();
     createFloatingWindow();
     createTray();
-    ensureInputSender();
+    keyboardSender.start();
     registerGameViewerSessionAutomation();
     registerVirtualDisplayConnectionEvents();
 

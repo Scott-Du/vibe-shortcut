@@ -1,6 +1,6 @@
 {
   "name": "vibe-shortcut",
-  "version": "0.2.35",
+  "version": "0.2.36",
   "private": true,
   "description": "A frosted-glass floating shortcut panel for touch-first desktop workflows.",
   "license": "MIT",
@@ -47,6 +47,7 @@
     "wait-on": "^8.0.1"
   },
   "build": {
+    "beforePack": "./scripts/build-voice-helper.js",
     "appId": "com.vibeshortcut.app",
     "productName": "Vibe Shortcut",
     "directories": {
@@ -58,6 +59,10 @@
       "package.json"
     ],
     "extraResources": [
+      {
+        "from": "out/VibeDoubao.exe",
+        "to": "VibeDoubao.exe"
+      },
       {
         "from": "assets",
         "to": "assets"
